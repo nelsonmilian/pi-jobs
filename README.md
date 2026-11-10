@@ -102,6 +102,10 @@ History is stored under Pi's configured agent directory (`getAgentDir()`, normal
 
 Native editing smoke checks use disposable repositories and verify actual files and cleanup. Claude has an account authentication failure; its native settings/protocol contracts pass, but successful live editing remains unverified on that account. Linux native-CLI integration remains unverified.
 
+## Planned batch inference
+
+The next design adds `execution:"batch"` for asynchronous provider-managed inference, starting with OpenRouter. It includes persistent tracking across Pi sessions, per-request results, safe recovery after uncertain submissions, and honest provider cancellation capabilities. It is **not implemented in the current tool schema**; a `:batch` model suffix alone does not enable it. See [the batch-jobs design](docs/batch-jobs.md) for the proposed API, state machines, storage, and implementation sequence.
+
 ## Develop
 
 ```sh

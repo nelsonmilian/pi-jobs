@@ -24,3 +24,7 @@ Waiters own their own timeout, abort handler, and subscription. Cancelling a wai
 Native transports: Pi RPC, Codex exec JSON events, Claude stream-json result events, Grok JSON result, Antigravity stream-json input/output. An exit code of zero or progress text alone never proves native completion. Native usage remains unknown when unavailable.
 
 The authoritative contracts are in `src/types.ts`. `machine.ts` contains pure transitions; `runtime.ts` coordinates effects; `workspace.ts` owns leases/observations; `store.ts` owns persistence. Public selectors are backend/mode; historical worker/advisor storage categories remain readable.
+
+## Planned batch execution
+
+[Batch inference jobs](batch-jobs.md) defines the next execution kind. The design shares the jobs facade, result projections, receipts and views, while giving provider-managed batches their own persistent coordinator, submission/reconciliation state, and adapter contract. Current agent execution remains session-owned; accepted remote batches survive session exit and resume observation later. This is a design specification, not a currently registered tool capability.
