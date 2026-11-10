@@ -26,7 +26,7 @@ Choose `mode` explicitly:
 
 Workspace jobs start in the parent session's current directory. There is no per-job `cwd` parameter. `refs` identifies files or directories to inspect, without granting writes. `writeRoots` adds intentional writable roots and requires `write:true`; roots normalize to their Git worktree root or canonical directory outside Git. The default writable root is the current workspace. `transcript:true` explicitly shares the parent transcript file when available.
 
-Read-only jobs may fan out to several backends. Write jobs require one backend, and overlapping writers are rejected with `workspace_busy`. Collect the active writer before starting another in that workspace. Do not delete a lease to force admission. Native workspace writes are sandboxed; Pi write roots coordinate jobs but do not OS-sandbox its bash tool. See [README.md](../../README.md) for the exact boundaries.
+Read-only jobs may fan out to several backends. Write jobs require one backend, and overlapping writers are rejected with `workspace_busy`. Collect the active writer before starting another in that workspace. Do not delete a lease to force admission. Native jobs use each CLI's own sandbox and file/tool permission controls, whose scope varies; Pi write roots coordinate jobs but do not OS-sandbox its bash tool. Grok rejects additional `writeRoots`; its native workspace profile permits the current working directory. See [README.md](../../README.md) for the exact boundaries.
 
 Research jobs receive task/context and restricted native web tools in private scratch space. They cannot take workspace refs, transcripts, or write permissions. Ask for source URLs and evidence when research needs verification; selecting a backend does not prove it searched.
 

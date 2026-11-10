@@ -1,19 +1,9 @@
-import {
-  lstat,
-  mkdtemp,
-  realpath,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 
 export const providers = ["grok", "claude", "codex", "antigravity", "gemini"];
-const bubblewrap = "/usr/bin/bwrap";
-const seatbelt = "/usr/bin/sandbox-exec";
-const darwin = process.platform === "darwin";
 const agySettings = JSON.stringify({
   toolPermission: "request-review",
+  enableTerminalSandbox: true,
   agentMode: "",
   permissions: {
     allow: ["read_url(*)"],
@@ -21,6 +11,7 @@ const agySettings = JSON.stringify({
       "read_file(*)",
       "write_file(*)",
       "command(*)",
+      "unsandboxed(*)",
       "mcp(*)",
       "execute_url(*)",
     ],
@@ -55,6 +46,12 @@ export function command(provider, promptFile, selection = {}) {
     ...(workspace ? ["Read", "Glob", "Grep"] : []),
     ...(write ? ["Bash", "Edit", "Write"] : []),
   ].join(",");
+  const fileRules = writeRoots.flatMap((root) =>
+    ["Edit", "Write"].map((tool) => `${tool}(/${root}/**)`),
+  );
+  const readOnlyRoots = readRoots.filter(
+    (root) => !writeRoots.some((w) => root === w || root.startsWith(w + "/")),
+  );
   switch (provider) {
     case "grok":
       return [
@@ -65,7 +62,7 @@ export function command(provider, promptFile, selection = {}) {
         "--permission-mode",
         "dontAsk",
         "--sandbox",
-        "off",
+        write ? "workspace" : "read-only",
         "--leader-socket",
         join(dirname(promptFile), "leader.sock"),
         "--tools",
@@ -108,7 +105,28 @@ export function command(provider, promptFile, selection = {}) {
         "--tools",
         claudeTools,
         "--allowedTools",
-        claudeTools,
+        [
+          "WebSearch",
+          "WebFetch",
+          ...(workspace ? ["Read", "Glob", "Grep"] : []),
+          ...fileRules,
+        ].join(","),
+        "--settings",
+        JSON.stringify({
+          sandbox: {
+            enabled: true,
+            failIfUnavailable: true,
+            autoAllowBashIfSandboxed: true,
+            allowUnsandboxedCommands: false,
+            excludedCommands: [],
+            filesystem: { allowWrite: writeRoots, denyWrite: readOnlyRoots },
+          },
+          permissions: {
+            deny: readOnlyRoots.flatMap((root) =>
+              ["Edit", "Write"].map((tool) => `${tool}(/${root}/**)`),
+            ),
+          },
+        }),
         ...readRoots.flatMap((root) => ["--add-dir", root]),
         "--strict-mcp-config",
         "--mcp-config",
@@ -126,10 +144,7 @@ export function command(provider, promptFile, selection = {}) {
         ...(model ? ["-m", model] : []),
         ...(reasoning ? ["-c", `model_reasoning_effort="${reasoning}"`] : []),
         "--sandbox",
-        // The entire CLI already runs inside the required outer sandbox. macOS
-        // cannot nest Codex seatbelt; this is an explicit external-sandbox profile,
-        // never a retry/fallback. The outer profile enforces read/write roots.
-        workspace ? "danger-full-access" : "read-only",
+        write ? "workspace-write" : "read-only",
         ...writeRoots.flatMap((root) => ["--add-dir", root]),
         "--ignore-user-config",
         ...(!workspace ? ["--disable", "shell_tool"] : []),
@@ -152,6 +167,7 @@ export function command(provider, promptFile, selection = {}) {
     case "antigravity":
     case "gemini":
       return [
+        "--sandbox",
         "--input-format",
         "stream-json",
         "--output-format",
@@ -159,16 +175,18 @@ export function command(provider, promptFile, selection = {}) {
         "--settings",
         workspace
           ? JSON.stringify({
-              toolPermission: "request-review",
+              toolPermission: write ? "proceed-in-sandbox" : "request-review",
+              enableTerminalSandbox: true,
               agentMode: "",
               permissions: {
                 allow: [
                   "read_url(*)",
                   ...readRoots.map((root) => `read_file(${root})`),
                   ...writeRoots.map((root) => `write_file(${root})`),
-                  ...(write ? ["command(*)"] : []),
                 ],
                 deny: [
+                  ...readOnlyRoots.map((root) => `write_file(${root})`),
+                  "unsandboxed(*)",
                   "mcp(*)",
                   "execute_url(*)",
                   ...(!write ? ["write_file(*)", "command(*)"] : []),
@@ -184,161 +202,6 @@ export function command(provider, promptFile, selection = {}) {
     default:
       throw new Error("Provider disabled");
   }
-}
-
-async function optionalStat(path) {
-  try {
-    return await lstat(path);
-  } catch (error) {
-    if (error?.code === "ENOENT") return undefined;
-    throw error;
-  }
-}
-
-/** @param {import('node:fs').Stats | undefined} info @param {'state' | 'ipc'} kind */
-export function validateSandboxDirectory(info, kind) {
-  if (!info) return false;
-  if (kind === "ipc" && info.isSymbolicLink())
-    throw new Error("Sandbox setup failed: Codex ipc must not be a symlink.");
-  if (!info.isDirectory())
-    throw new Error(
-      kind === "ipc"
-        ? "Sandbox setup failed: Codex ipc must be a directory."
-        : "Sandbox setup failed: provider state and .config paths must be real directories.",
-    );
-  return true;
-}
-
-// macOS ships no bubblewrap. A seatbelt profile keeps the same promise: the host
-// filesystem stays readable. Writes are confined to private run/temp/state paths
-// and explicit workspace roots. Namespace isolation is Linux-only.
-function seatbeltPlan(provider, cwd, env, workspace) {
-  const literal = (path) =>
-    `"${path.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-  const stateName = {
-    grok: ".grok",
-    claude: ".claude",
-    codex: ".codex",
-    antigravity: ".gemini",
-    gemini: ".gemini",
-  }[provider];
-  const home = resolve(env.HOME);
-  // Linux overlays these paths so writes vanish; seatbelt cannot overlay, so the
-  // provider keeps its real state directory and those writes persist.
-  const writable = [
-    cwd,
-    env.TMPDIR,
-    join(home, stateName),
-    join(home, ".config"),
-  ].filter((path) => typeof path === "string" && isAbsolute(path));
-  const lines = ["(version 1)", "(allow default)", "(deny file-write*)"];
-  for (const path of [
-    ...writable,
-    "/private/tmp",
-    "/private/var/folders",
-    "/dev",
-  ]) {
-    const exclusions = (workspace.readRoots ?? [])
-      .map((root) => `(require-not (subpath ${literal(root)}))`)
-      .join(" ");
-    lines.push(
-      `(allow file-write* (require-all (subpath ${literal(path)}) ${exclusions}))`,
-    );
-  }
-  for (const root of workspace.writeRoots ?? [])
-    lines.push(`(allow file-write* (subpath ${literal(root)}))`);
-  lines.push(`(allow file-write* (literal ${literal("/dev/null")}))`);
-  return { runner: seatbelt, args: ["-p", lines.join("\n")], statusFd: false };
-}
-
-// Host writes are limited to private scratch and explicitly authorized workspace roots.
-async function sandboxArgs(provider, cwd, env, workspace) {
-  if (typeof env.HOME !== "string" || !isAbsolute(env.HOME)) {
-    throw new Error("Sandbox setup failed: HOME must be an absolute path.");
-  }
-  const stateRoot = resolve(env.HOME);
-  const stateName = {
-    grok: ".grok",
-    claude: ".claude",
-    codex: ".codex",
-    antigravity: ".gemini",
-    gemini: ".gemini",
-  }[provider];
-  const stateDir = join(stateRoot, stateName);
-  const args = [
-    "--json-status-fd",
-    "3",
-    "--die-with-parent",
-    "--unshare-user",
-    "--disable-userns",
-    "--unshare-pid",
-    "--unshare-ipc",
-    "--ro-bind",
-    "/",
-    "/",
-  ];
-  for (const path of [stateDir, join(stateRoot, ".config")]) {
-    if (validateSandboxDirectory(await optionalStat(path), "state"))
-      args.push("--overlay-src", path, "--tmp-overlay", path);
-  }
-  const ipc = join(stateRoot, ".codex", "ipc");
-  if (validateSandboxDirectory(await optionalStat(ipc), "ipc"))
-    args.push("--tmpfs", ipc);
-  for (const path of [
-    join(stateRoot, ".cache", "ibus"),
-    "/var/snap/cups/common/run",
-  ]) {
-    const info = await optionalStat(path);
-    if (!info) continue;
-    if (!info.isDirectory())
-      throw new Error(
-        "Sandbox setup failed: host socket paths must be real directories.",
-      );
-    args.push("--tmpfs", path);
-  }
-  args.push("--tmpfs", "/tmp", "--tmpfs", "/run");
-  const resolv = await optionalStat("/etc/resolv.conf");
-  if (resolv?.isSymbolicLink()) {
-    let target;
-    try {
-      target = await realpath("/etc/resolv.conf");
-    } catch (error) {
-      if (error?.code !== "ENOENT") throw error;
-    }
-    if (target?.startsWith("/run/") && (await stat(target)).isFile()) {
-      const components = dirname(target).split("/").filter(Boolean);
-      let directory = "";
-      for (const component of components) {
-        directory += `/${component}`;
-        if (directory !== "/run") args.push("--dir", directory);
-      }
-      args.push("--ro-bind", target, target);
-    }
-  }
-  for (const root of [...(workspace.readRoots ?? [])].sort(
-    (a, b) => a.length - b.length,
-  ))
-    args.push("--ro-bind", root, root);
-  for (const root of workspace.writeRoots ?? [])
-    args.push("--bind", root, root);
-  args.push(
-    "--bind",
-    cwd,
-    cwd,
-    "--proc",
-    "/proc",
-    "--dev",
-    "/dev",
-    "--chdir",
-    workspace.cwd ?? cwd,
-    "--",
-  );
-  return { runner: bubblewrap, args, statusFd: true };
-}
-
-export function sandboxPlan(provider, cwd, env, workspace = {}) {
-  if (darwin) return seatbeltPlan(provider, cwd, env, workspace);
-  return sandboxArgs(provider, cwd, env, workspace);
 }
 
 // Never return raw stderr or diagnostic JSON: it can contain auth URLs/tokens.

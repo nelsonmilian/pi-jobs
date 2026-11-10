@@ -2,7 +2,7 @@
 
 - Verify README examples and supported host/CLI versions from a clean install.
 - Run npm ci, npm run check, and npm pack --dry-run; inspect the packed extension and skill with the real Pi loader.
-- Validate native read-only/write containment and cancellation on each claimed platform. Linux remains experimental until its real bubblewrap profile passes.
+- Validate the CLI-native read-only/write policies and cancellation on each claimed platform, including native fallback/approval behavior when sandbox dependencies are missing.
 - Validate live writing for each advertised write profile with a disposable repository; retain account limitations honestly. Pi 1.5.2 child writes and successful Claude live editing still need validation.
 - Review tracked files and history for credentials, runtime data, personal paths, and private task content. Run GitHub secret scanning where available.
 - Review dependency advisories and license/attribution obligations.

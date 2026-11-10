@@ -7,7 +7,6 @@ export interface ProcessPlan {
   args: string[];
   cwd: string;
   env?: NodeJS.ProcessEnv;
-  statusFd?: boolean;
   graceMs?: number;
   killMs?: number;
   maxRecordBytes?: number;
@@ -18,13 +17,11 @@ export interface ProcessResult {
   signal: string | null;
   error?: RunError;
   stderr: string;
-  status: string;
   cleanupConfirmed: boolean;
 }
 export interface Receiver {
   line?: (line: string) => void;
   stderr?: (text: string) => void;
-  status?: (text: string) => void;
 }
 export function pidAlive(pid: number): boolean {
   try {
@@ -42,7 +39,6 @@ export function supervise(plan: ProcessPlan, receiver: Receiver) {
   let phase: "starting" | "alive" | "stopping" | "exited" | "closed" =
     "starting";
   let stderr = "",
-    status = "",
     raw = "",
     bytes = 0,
     error: RunError | undefined,
@@ -62,9 +58,7 @@ export function supervise(plan: ProcessPlan, receiver: Receiver) {
     env: plan.env ?? process.env,
     shell: false,
     detached: true,
-    stdio: plan.statusFd
-      ? ["pipe", "pipe", "pipe", "pipe"]
-      : ["pipe", "pipe", "pipe"],
+    stdio: ["pipe", "pipe", "pipe"],
   });
   const schedule = (fn: () => void, ms: number) => {
     const timer = setTimeout(() => {
@@ -97,16 +91,11 @@ export function supervise(plan: ProcessPlan, receiver: Receiver) {
     child.stdin?.destroy();
     child.stdout?.destroy();
     child.stderr?.destroy();
-    (
-      child.stdio[3] as
-        (NodeJS.ReadableStream & { destroy?: () => void }) | undefined
-    )?.destroy?.();
     resolveClosed({
       code,
       signal: exitSignal,
       error,
       stderr,
-      status,
       cleanupConfirmed,
     });
   };
@@ -202,13 +191,6 @@ export function supervise(plan: ProcessPlan, receiver: Receiver) {
     stderr = (stderr + chunk.toString()).slice(-16000);
     receiver.stderr?.(chunk.toString());
   });
-  (child.stdio[3] as NodeJS.ReadableStream | undefined)?.on(
-    "data",
-    (chunk: Buffer) => {
-      status = (status + chunk.toString()).slice(0, 8192);
-      receiver.status?.(chunk.toString());
-    },
-  );
   child.stdin?.on("error", () => {
     if (phase === "alive")
       fail("stdin_failed", "CLI input pipe closed unexpectedly.");

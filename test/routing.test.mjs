@@ -250,3 +250,25 @@ test("dead owners with unregistered launches or quarantined children cannot be r
     );
   }
 });
+
+test("Grok rejects unsupported additional native write roots before admission", async (t) => {
+  const { root, runtime } = await fixture(t, {
+    grok: {
+      run: async () => {
+        throw Error("must not start");
+      },
+    },
+  });
+  assert.throws(
+    () =>
+      runtime.submit({
+        cwd: root,
+        task: "edit",
+        backends: ["grok"],
+        write: true,
+        writeRoots: ["../other"],
+      }),
+    /additional writeRoots are unsupported/,
+  );
+  assert.equal(runtime.ownedSnapshots().length, 0);
+});

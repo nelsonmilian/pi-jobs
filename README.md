@@ -6,7 +6,7 @@ This is an early private preview. The repository is private and npm publishing i
 
 ## Install
 
-Requires Node.js 24 or newer and Pi. The host extension and skill loader are tested against Pi 1.5.2. Install only the native CLIs you intend to use and authenticate them separately. Native execution requires macOS seatbelt or compatible Linux bubblewrap; Windows is unsupported. macOS integration is verified; Linux sandbox execution is experimental.
+Requires Node.js 24 or newer and Pi. The host extension and skill loader are tested against Pi 1.5.2. Install only the native CLIs you intend to use and authenticate them separately. Install the sandbox dependencies required by each CLI on your platform. This extension requires POSIX process groups; native Windows is unsupported. Native sandbox support and scope are determined by the selected CLI.
 
 While the repository is private, clone it using your GitHub credentials and install the local package:
 
@@ -58,7 +58,7 @@ Other actions are `backends`, `status`, `log`, and `stop`. `backends` describes 
 | `mode` | `workspace` reads the current project; `research` uses restricted native web tools in private scratch space. |
 | `write` | Default false. Enables edits and commands; requires exactly one backend. |
 | `refs` | Additional files/directories to inspect, without granting writes. |
-| `writeRoots` | Additional authorized roots; requires `write:true`. Roots canonicalize to a Git worktree root or directory. |
+| `writeRoots` | Additional authorized roots; requires `write:true`. Roots canonicalize to a Git worktree root or directory. Grok currently supports only its current workspace and rejects additional roots. |
 | `transcript` | Opt-in access to the parent session transcript file in workspace mode. |
 | `model`, `reasoning` | Strings or maps keyed by backend. Supported values depend on the CLI/model. |
 | `timeoutMs` | Per-run execution deadline in milliseconds. Pi: default 600000, max 3600000. Native: default 180000, max 300000. |
@@ -83,15 +83,24 @@ Pi child jobs disable general extension discovery, MCP, skills, context files, a
 
 Writes are version-gated: Pi 1.5.0, Codex 0.167.0, Claude Code 2.1.319, Grok 1.0.70, Antigravity 1.4.12. Pi 1.5.2 host loading is tested, but child writes on that version remain gated pending a dedicated compatibility check. A newer installed CLI does not automatically gain write support. Unknown profiles fail closed; there is no permissive retry.
 
-Native CLIs always run inside the required outer sandbox. macOS allows private scratch, provider/config state, and temporary-directory writes for CLI operation, plus explicitly authorized workspace roots. Observed read-only workspace/reference roots are excluded from those temporary allowances. Linux uses filesystem overlays and bindings and requires bubblewrap features such as temporary overlays. These profiles are not filesystem-read isolation or network isolation.
+Native CLIs launch directly, using their supported sandbox and tool-permission interfaces:
 
-Codex workspace mode uses `--sandbox danger-full-access` **inside the required outer sandbox**, which enforces the roots. This avoids unsupported nested seatbelt on macOS. Research keeps native read-only mode with shell disabled. Claude uses safe mode and explicit tools; Grok uses tool/permission lists; Antigravity uses session-only permissions.
+| Backend | Execution policy |
+| --- | --- |
+| Codex | `--sandbox read-only` or `workspace-write`, with `approval_policy="never"`; explicit extra write roots use `--add-dir`. |
+| Grok | `--sandbox read-only` or `workspace`, with narrow tool lists and `dontAsk` permissions. Additional write roots are rejected. |
+| Claude | Native Bash sandbox enabled, `failIfUnavailable:true`, unsandboxed retries disabled, and sandbox auto-approval. File writes use root-scoped tool permissions, with referenced roots outside the write roots write-denied. |
+| Antigravity | `--sandbox`, session-only `enableTerminalSandbox:true`, and `proceed-in-sandbox` for writers. No blanket command allow rule; unsandboxed grants are denied. Read-only jobs deny file writes and commands. |
+
+There is no extension-owned seatbelt/bubblewrap wrapper or sandbox fallback. The native CLIs control their dependencies, supported platforms, temporary/state access, network policy, and managed-setting precedence. Read-only means job tools/native policy; it does not mean no CLI state changes. Claude and Antigravity sandbox terminal commands; their in-process file tools use native permission controls. Antigravity documents that unavailable sandbox support can degrade to interactive approval; unattended jobs cannot answer those approvals. Treat requested settings as configuration, not attestation that every native tool is inside one OS boundary.
+
+Native sandbox details: [Codex](https://learn.chatgpt.com/docs/security), [Grok](https://docs.x.ai/build/features/sandbox), [Claude](https://code.claude.com/docs/en/sandboxing), [Antigravity](https://antigravity.google/docs/sandbox?tab=cli).
 
 Pi writers use tool restrictions and workspace leases, not an OS sandbox for bash. Leases coordinate participating jobs; external editors remain possible. Cleanup covers owned process groups, not descendants that deliberately escape them. Interrupted writer launches and unconfirmed cleanup leave leases quarantined for inspection.
 
 History is stored under Pi's configured agent directory (`getAgentDir()`, normally `~/.pi/agent`), in `workers/`, `advisors/`, and `job-locks/`. Job prompts, answers, logs, file paths and observations can be sensitive. Never commit runtime state or credentials.
 
-Native live file edits were verified during extraction for Codex, Grok, and Antigravity. Claude returned an account authentication failure; its fixtures and sandbox profile pass, but successful live editing remains unverified on that account. Linux sandbox integration remains unverified.
+Native editing smoke checks use disposable repositories and verify actual files and cleanup. Claude has an account authentication failure; its native settings/protocol contracts pass, but successful live editing remains unverified on that account. Linux native-CLI integration remains unverified.
 
 ## Develop
 
@@ -101,7 +110,7 @@ npm run check
 npm pack --dry-run
 ```
 
-Default tests use fake agents and temporary repositories and send no model requests. macOS checks exercise actual seatbelt restrictions. Linux CI runs portable contracts and explicitly skips experimental sandbox execution. Live checks incur model usage and require a deliberate opt-in:
+Default tests use fake agents and temporary repositories and send no model requests. CI checks native invocation/configuration contracts, protocol handling, process cleanup, and workspace coordination on macOS and Linux. It does not claim to validate each installed native sandbox without the explicit live checks. Live checks incur model usage and require a deliberate opt-in:
 
 ```sh
 npm run test:live -- codex

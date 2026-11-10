@@ -21,7 +21,8 @@ export const backendCatalog = [
     workspaceRead: true,
     workspaceWrite: true,
     auth: "Codex CLI authentication",
-    tools: "Native web research plus workspace tools under the job sandbox",
+    tools:
+      "Native web research plus workspace tools with native CLI sandbox/permission controls",
     interface: "exec JSON events",
     model: "Codex CLI model identifier",
   },
@@ -33,7 +34,7 @@ export const backendCatalog = [
     workspaceWrite: true,
     auth: "Claude Code CLI authentication",
     tools:
-      "Native WebSearch and WebFetch plus workspace tools under the job sandbox",
+      "Native WebSearch and WebFetch plus workspace tools with native CLI sandbox/permission controls",
     interface: "stream-json",
     model: "Claude Code model identifier",
   },
@@ -45,7 +46,7 @@ export const backendCatalog = [
     workspaceWrite: true,
     auth: "Grok CLI authentication",
     tools:
-      "Native web search, fetching and X search plus workspace tools under the job sandbox",
+      "Native web search, fetching and X search plus workspace tools with native CLI sandbox/permission controls",
     interface: "JSON result",
     model: "Grok CLI model identifier",
   },
@@ -56,7 +57,8 @@ export const backendCatalog = [
     workspaceRead: true,
     workspaceWrite: true,
     auth: "Antigravity CLI authentication",
-    tools: "Native URL reading plus workspace tools under the job sandbox",
+    tools:
+      "Native URL reading plus workspace tools with native CLI sandbox/permission controls",
     interface: "stream-json",
     model: "Antigravity CLI model identifier",
   },
@@ -117,6 +119,10 @@ export function normalizeRequest(
     );
   if (request.writeRoots?.length && !request.write)
     throw Error("writeRoots requires write:true.");
+  if (backends.includes("grok") && request.writeRoots?.length)
+    throw Error(
+      "Grok native sandbox supports the current workspace only; additional writeRoots are unsupported.",
+    );
   for (const field of ["model", "reasoning"] as const) {
     const value = request[field];
     if (value && typeof value === "object")

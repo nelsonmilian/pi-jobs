@@ -4,5 +4,6 @@
 
 - Extract the jobs extension into a standalone Pi package with a bundled usage skill.
 - Support Pi, Codex, Claude Code, Grok, and Antigravity behind a shared job lifecycle.
-- Include workspace ownership, bounded cancellation, structured reports, and native sandbox profiles.
+- Include workspace ownership, bounded cancellation, and structured reports.
+- Launch native CLIs directly using their own sandboxes and file permissions; remove the extension-owned seatbelt/bubblewrap layer.
 - Replace personal model-router assumptions with explicit child-extension configuration.

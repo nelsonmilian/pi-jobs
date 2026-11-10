@@ -7,7 +7,6 @@ import type { ProcessPlan, SupervisedProcess } from "./process.ts";
 import {
   command,
   checkSelection,
-  sandboxPlan,
   diagnostic,
   redact,
 } from "./advisor-support.mjs";
@@ -136,9 +135,22 @@ export async function probeCLI(
       "--safe-mode",
       "--strict-mcp-config",
       "--permission-prompts",
+      "--settings",
     ],
-    grok: ["--output-format", "--prompt-file", "--no-subagents", "--deny"],
-    antigravity: ["--input-format", "--output-format", "--model", "--effort"],
+    grok: [
+      "--output-format",
+      "--prompt-file",
+      "--no-subagents",
+      "--deny",
+      "--sandbox",
+    ],
+    antigravity: [
+      "--input-format",
+      "--output-format",
+      "--model",
+      "--effort",
+      "--sandbox",
+    ],
   };
   if (required[backend].some((flag) => !help.includes(flag)))
     throw Error(
@@ -243,17 +255,10 @@ export async function prepareCLI(
     const promptFile = join(cwd, "question.txt");
     if (spec.backend === "grok")
       await writeFile(promptFile, spec.prompt, { mode: 0o600, flag: "wx" });
-    const sandbox = await sandboxPlan(spec.backend, cwd, childEnv, {
-      cwd: runCwd,
-      readRoots,
-      writeRoots,
-    });
     return {
       plan: {
-        command: sandbox.runner,
+        command: executable(spec.backend),
         args: [
-          ...sandbox.args,
-          executable(spec.backend),
           ...command(spec.backend, promptFile, {
             model: spec.model,
             reasoning: spec.effort,
@@ -265,7 +270,6 @@ export async function prepareCLI(
         ],
         cwd: runCwd,
         env: childEnv,
-        statusFd: sandbox.statusFd,
         maxOutputBytes: 8 * 1024 * 1024,
       },
       input:
@@ -660,24 +664,6 @@ export async function runProtocol(
       );
     else if (!terminal && closed.code !== 0)
       result = failed("cli_exit", diagnostic(closed.stderr));
-    if (prepared.plan.statusFd) {
-      let events: any[] = [];
-      try {
-        events = closed.status
-          .trim()
-          .split("\n")
-          .filter(Boolean)
-          .map((line) => JSON.parse(line));
-      } catch {}
-      if (
-        !events.some((event) => Number.isInteger(event["child-pid"])) ||
-        !events.some((event) => Number.isInteger(event["exit-code"]))
-      )
-        result = failed(
-          "sandbox_error",
-          "Filesystem sandbox did not confirm execution; no unsandboxed fallback was used.",
-        );
-    }
     if (
       context.signal.aborted &&
       (!terminal || terminal.outcome !== "succeeded")
@@ -755,7 +741,7 @@ export function createAdapter(
       } catch {
         return failed(
           "adapter_setup_failed",
-          "CLI capability check or sandbox setup failed. Check installation and authentication separately; no unsandboxed fallback was used.",
+          "CLI capability check or native setup failed. Check installation, authentication and native sandbox support separately; no permissive fallback was used.",
         );
       }
     },
