@@ -1,0 +1,11 @@
+# Before a public release
+
+- Verify README examples and supported host/CLI versions from a clean install.
+- Run npm ci, npm run check, and npm pack --dry-run; inspect the packed extension and skill with the real Pi loader.
+- Validate native read-only/write containment and cancellation on each claimed platform. Linux remains experimental until its real bubblewrap profile passes.
+- Validate live writing for each advertised write profile with a disposable repository; retain account limitations honestly. Pi 1.5.2 child writes and successful Claude live editing still need validation.
+- Review tracked files and history for credentials, runtime data, personal paths, and private task content. Run GitHub secret scanning where available.
+- Review dependency advisories and license/attribution obligations.
+- Enable and verify GitHub private vulnerability reporting; update SECURITY.md.
+- Review MIT licensing, package name, changelog, and version. Change repository visibility only with owner authorization. Remove package.json private only when npm publication is explicitly approved.
+- Tag the reviewed commit and document the supported install reference. No publish workflow is included.

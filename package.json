@@ -1,0 +1,56 @@
+{
+  "name": "@nelsonmilian/pi-jobs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bounded background jobs for Pi and native coding CLIs, with shared lifecycle, workspace leases, and a bundled agent skill.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nelsonmilian/pi-jobs.git"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "jobs",
+    "coding-agents"
+  ],
+  "files": [
+    "index.ts",
+    "src/",
+    "skills/",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "docs/",
+    "CONTRIBUTING.md"
+  ],
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "check": "npm run typecheck && npm test",
+    "test:live": "node test/live-smoke.mjs --live",
+    "test:workspace": "node test/live-workspace.mjs --live"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.5.2",
+    "@earendil-works/pi-tui": "1.5.2",
+    "typebox": "^1.0.0",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

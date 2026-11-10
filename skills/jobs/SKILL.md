@@ -1,0 +1,92 @@
+---
+name: jobs
+description: Run and manage bounded background tasks with the jobs extension through Pi, Codex, Claude Code, Grok, or Antigravity. Use when delegating project review, implementation, or native web research, selecting job models and reasoning, or collecting and stopping jobs.
+---
+
+# Jobs
+
+Use the `jobs` tool for delegated work within the user's task and authorization. Each run starts with fresh context: give it a concrete task, relevant background, constraints, and a checkable completion condition. The parent conversation is not inherited.
+
+## Choose execution and access
+
+`backends` selects the **executor**, not the model provider:
+
+- `pi` runs Pi with its configured provider authentication and model integrations, with optional explicit model extensions.
+- `codex`, `claude`, `grok`, and `antigravity` run each native CLI's own agent, authentication, and tools.
+
+Use `jobs {"action":"backends"}` when you need capability descriptions. This does not list account-specific models or verify login.
+
+Choose `mode` explicitly:
+
+| Work | Parameters |
+| --- | --- |
+| Project review | `mode:"workspace"`; read-only by default; optionally supply `refs`. |
+| Project editing | `mode:"workspace", write:true`; exactly one backend. |
+| Native web research | `mode:"research"`; native backends only; supply `task` and `context`. |
+
+Workspace jobs start in the parent session's current directory. There is no per-job `cwd` parameter. `refs` identifies files or directories to inspect, without granting writes. `writeRoots` adds intentional writable roots and requires `write:true`; roots normalize to their Git worktree root or canonical directory outside Git. The default writable root is the current workspace. `transcript:true` explicitly shares the parent transcript file when available.
+
+Read-only jobs may fan out to several backends. Write jobs require one backend, and overlapping writers are rejected with `workspace_busy`. Collect the active writer before starting another in that workspace. Do not delete a lease to force admission. Native workspace writes are sandboxed; Pi write roots coordinate jobs but do not OS-sandbox its bash tool. See [README.md](../../README.md) for the exact boundaries.
+
+Research jobs receive task/context and restricted native web tools in private scratch space. They cannot take workspace refs, transcripts, or write permissions. Ask for source URLs and evidence when research needs verification; selecting a backend does not prove it searched.
+
+## Select model and reasoning
+
+Both fields are optional. Omit them to use backend defaults; preserve an explicit user selection. For one backend, use strings:
+
+```json
+{
+  "action": "start",
+  "backends": ["claude"],
+  "mode": "workspace",
+  "model": "sonnet",
+  "reasoning": "high",
+  "task": "Review the job lifecycle for races. Cite file locations and propose fixes; do not edit."
+}
+```
+
+For several backends, use maps keyed by **backend**:
+
+```json
+{
+  "action": "start",
+  "backends": ["pi", "claude"],
+  "mode": "workspace",
+  "model": {"claude": "sonnet"},
+  "reasoning": {"pi": "high", "claude": "medium"},
+  "task": "Review the same design independently and identify the most consequential failure modes."
+}
+```
+
+A Pi model can be `provider/model-id` or a configured virtual model. Native models use that CLI's IDs or aliases. `reasoning` maps to Pi `--thinking`, Codex `model_reasoning_effort`, Claude/Antigravity `--effort`, and Grok `--reasoning-effort`. Supported levels depend on the model and CLI. There is no universal level list or automatic model discovery; input syntax is checked here and compatibility is checked by the backend. Do not silently substitute an explicitly requested model or effort after rejection.
+
+## Start, work, collect
+
+```json
+{
+  "action": "start",
+  "backends": ["codex"],
+  "mode": "workspace",
+  "write": true,
+  "task": "Implement the agreed cancellation fix. Preserve unrelated edits, run the relevant checks, and report changed files and results.",
+  "context": "Include the agreed behavior and relevant file locations here."
+}
+```
+
+`start` normally returns a job ID immediately. Continue independent work, then collect with:
+
+```json
+{"action":"wait","jobId":"<returned job ID>","waitTimeoutMs":20000}
+```
+
+All times are **milliseconds**. `timeoutMs` controls each backend's execution deadline: Pi defaults to 600000, maximum 3600000; native CLIs default to 180000, maximum 300000. `waitTimeoutMs` only limits the caller's wait; supplying it to `start` requests an inline wait. A wait timeout or aborted waiter does not stop execution. Use `jobs {"action":"stop","jobId":"<returned job ID>"}` to cancel.
+
+Use `status` for a snapshot and `log` for diagnostic progress. Log `since`/`next` values are byte offsets. If a report is truncated, increase `maxChars` up to 60000. A `wait` can return an active snapshot or partial results: check `phase` and each backend outcome, then collect again when necessary. Do not resubmit merely because a wait timed out.
+
+Completed turns are claims, not proof of task completion. Inspect reported changes, actual diffs, and validation before integrating or repeating results. A backend may complete successfully while reporting it could not perform the task. One backend can fail while another succeeds. Unknown usage is not zero.
+
+`notify:"brief"` sends a completion pointer; `none` stays silent. Collect the report rather than treating the pointer as the result. Jobs belong to their session and stop on exit, reload, or session replacement; `detach:true` is unsupported.
+
+If a backend reports authentication, model compatibility, or an unsupported CLI version, report that cause and use the corresponding CLI's supported setup/version-validation path. Do not weaken permissions, bypass version checks, or retry repeatedly without a relevant change.
+
+The public tool is `jobs`; old `worker`/`advisor`, `question`, `providers`, and `ask` calls are obsolete. `/jobs`, `/worker`, and `/advisor` open inspection views. `/skill:jobs` explicitly loads these instructions.
