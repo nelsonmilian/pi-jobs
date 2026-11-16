@@ -4,6 +4,6 @@ Use Node 24+ and `npm ci --ignore-scripts`. Run `npm run check` and inspect `npm
 
 Keep native protocols inside adapters and lifecycle policy inside the runtime. Preserve finalization ordering, independent waiters, writer leases, and native sandbox/permission configuration. Add regression coverage for lifecycle and permission changes. Do not add permissive fallback retries.
 
-Update the bundled skill and README when public options change. CLI profile updates need fixture, native CLI sandbox/permission checks, cancellation, and explicit live compatibility evidence before their write-version gate is widened. Document platform/account limits accurately.
+Update the bundled skill and README when public options change. CLI profile updates need fixture, native CLI sandbox/permission checks, cancellation, and explicit live compatibility evidence before their write-version floor is raised. The floor is the only place an untested newer build gains trust. Document platform/account limits accurately.
 
 Never include auth files, runtime jobs, logs, transcripts, personal configuration, or real task content in fixtures or issues. See SECURITY.md for private reports.

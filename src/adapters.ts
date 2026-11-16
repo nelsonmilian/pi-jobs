@@ -152,9 +152,13 @@ export async function probeCLI(
       "--sandbox",
     ],
   };
-  if (required[backend].some((flag) => !help.includes(flag)))
-    throw Error(
-      "unsupported_cli_version: required protocol or restriction flags are unavailable.",
+  const missing = required[backend].filter((flag) => !help.includes(flag));
+  if (missing.length)
+    throw Object.assign(
+      Error(
+        `unsupported_cli_version: ${backend} does not advertise ${missing.join(", ")}.`,
+      ),
+      { code: "unsupported_cli_version", missing },
     );
   return {
     backend,
@@ -706,9 +710,10 @@ export async function runProtocol(
 }
 
 /**
- * CLI versions whose workspace-write behavior was validated by direct run.
- * The comparison is exact on purpose: a newer version is refused until it is
- * tested, never assumed compatible. An unknown backend is refused too.
+ * Lowest CLI version whose workspace-write behavior was validated by a direct
+ * run. Writes are admitted from this floor up to the matching entry in
+ * WRITE_VERSION_CAPS, exclusive. A floor rises only after live write
+ * validation, recorded through the release checklist.
  */
 export const TESTED_WRITE_VERSIONS: Record<Backend, string> = {
   pi: "1.5.0",
@@ -718,13 +723,57 @@ export const TESTED_WRITE_VERSIONS: Record<Backend, string> = {
   antigravity: "1.4.12",
 };
 
-/** True only for the exact tested version of `backend`; anything else fails closed. */
+/**
+ * First release line that validation has NOT covered, so an untested major line
+ * cannot inherit trust. A new major of a 1.x CLI may break the flag contract,
+ * hence one major of headroom. Codex ships 0.x, where a minor bump is allowed
+ * to break, so its headroom is two minor series instead.
+ */
+export const WRITE_VERSION_CAPS: Record<Backend, string> = {
+  pi: "2.0.0",
+  codex: "0.170.0",
+  claude: "3.0.0",
+  grok: "2.0.0",
+  antigravity: "2.0.0",
+};
+
+/** Opt-in escape hatch for a build outside the validated range. */
+export const UNTESTED_WRITE_ENV = "PI_JOBS_UNTESTED_WRITE";
+
+const parseTriple = (version: string) => {
+  const match =
+    typeof version === "string" ? version.match(/\d+\.\d+\.\d+/) : undefined;
+  return match ? (match[0].split(".").map(Number) as [number, number, number]) : undefined;
+};
+
+const compareTriples = (a: number[], b: number[]) =>
+  a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+
+/**
+ * True from the tested floor up to the cap, exclusive. An unparseable version,
+ * or an unknown backend, fails closed.
+ */
 export const writeVersionSupported = (
   backend: Backend,
   version: string,
-): boolean =>
-  (typeof version === "string" ? version.match(/\d+\.\d+\.\d+/)?.[0] : undefined) ===
-  TESTED_WRITE_VERSIONS[backend];
+): boolean => {
+  const found = parseTriple(version);
+  const floor = parseTriple(TESTED_WRITE_VERSIONS[backend]);
+  const cap = parseTriple(WRITE_VERSION_CAPS[backend]);
+  return (
+    !!found &&
+    !!floor &&
+    !!cap &&
+    compareTriples(found, floor) >= 0 &&
+    compareTriples(found, cap) < 0
+  );
+};
+
+const writeGateMessage = (backend: Backend, version: string) =>
+  `Workspace writes are validated for ${backend} from ${TESTED_WRITE_VERSIONS[backend]} up to ${WRITE_VERSION_CAPS[backend]}, exclusive. Detected: ${version || "an unreadable version string"}. Set ${UNTESTED_WRITE_ENV}=1 to write on this build anyway.`;
+
+const acceptsUntestedWrite = (env: NodeJS.ProcessEnv) =>
+  ["1", "true", "yes"].includes((env[UNTESTED_WRITE_ENV] ?? "").toLowerCase());
 
 export function createAdapter(
   backend: Backend,
@@ -739,17 +788,32 @@ export function createAdapter(
       try {
         const checked = await probe(context.signal);
         context.signal.throwIfAborted();
-        if (spec.write && !writeVersionSupported(backend, checked.version))
+        const outsideRange =
+          spec.write && !writeVersionSupported(backend, checked.version);
+        if (outsideRange && !acceptsUntestedWrite(env))
           return failed(
             "unsupported_cli_version",
-            "Workspace writes require a tested CLI version. See the jobs README for supported versions.",
+            writeGateMessage(backend, checked.version),
           );
         const prepared = await prepareCLI(spec, env);
+        const result = await runProtocol(backend, spec, context, prepared);
         return {
-          ...(await runProtocol(backend, spec, context, prepared)),
+          ...result,
           profile: checked,
+          ...(outsideRange
+            ? {
+                warnings: [
+                  ...(result.warnings ?? []),
+                  `Write ran on ${backend} ${checked.version}, outside the validated range. Allowed by ${UNTESTED_WRITE_ENV}.`,
+                ],
+              }
+            : {}),
         };
-      } catch {
+      } catch (cause) {
+        // A missing restriction flag is a capability verdict, so keep its reason
+        // instead of folding it into a generic setup failure.
+        if ((cause as { code?: string } | undefined)?.code === "unsupported_cli_version")
+          return failed("unsupported_cli_version", (cause as Error).message);
         return failed(
           "adapter_setup_failed",
           "CLI capability check or native setup failed. Check installation, authentication and native sandbox support separately; no permissive fallback was used.",

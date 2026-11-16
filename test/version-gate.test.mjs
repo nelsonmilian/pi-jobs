@@ -2,38 +2,53 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   TESTED_WRITE_VERSIONS,
+  UNTESTED_WRITE_ENV,
+  WRITE_VERSION_CAPS,
   writeVersionSupported,
 } from "../src/adapters.ts";
 
-// The write gate refuses every CLI version that was not validated by a direct
-// run. These cases pin the exact-equality semantics, because ">= tested" would
-// silently admit untested releases to workspace editing.
+// Writes are admitted from the validated floor up to the cap, exclusive. These
+// cases pin the boundaries, because the range is what decides whether a job can
+// edit a workspace on a CLI build this package has not run against.
 
-test("every advertised backend names a tested write version", () => {
-  for (const backend of ["pi", "codex", "claude", "grok", "antigravity"])
-    assert.match(
-      TESTED_WRITE_VERSIONS[backend],
-      /^\d+\.\d+\.\d+$/,
-      `${backend} needs an exact tested version`,
+test("every backend has a floor below its cap", () => {
+  for (const backend of Object.keys(TESTED_WRITE_VERSIONS)) {
+    const floor = TESTED_WRITE_VERSIONS[backend];
+    const cap = WRITE_VERSION_CAPS[backend];
+    assert.match(floor, /^\d+\.\d+\.\d+$/, `${backend} floor`);
+    assert.match(cap, /^\d+\.\d+\.\d+$/, `${backend} cap`);
+    assert.equal(
+      writeVersionSupported(backend, cap),
+      false,
+      `${backend} cap ${cap} must stay out of range until validated`,
     );
+    assert.equal(writeVersionSupported(backend, floor), true, `${backend} floor`);
+  }
 });
 
-test("the tested version is accepted", () => {
-  for (const [backend, version] of Object.entries(TESTED_WRITE_VERSIONS))
-    assert.equal(writeVersionSupported(backend, version), true, backend);
+test("the versions installed on this machine are admitted", () => {
+  // Refusing these three was the practical failure the range replaced.
+  assert.equal(writeVersionSupported("pi", "1.5.2"), true);
+  assert.equal(writeVersionSupported("codex", "codex-cli 0.169.0"), true);
+  assert.equal(writeVersionSupported("claude", "2.1.325 (Claude Code)"), true);
 });
 
-test("a newer installed CLI is refused, not assumed compatible", () => {
-  // Pi 1.5.2 hosts the extension while child writes were validated on 1.5.0.
-  assert.equal(writeVersionSupported("pi", "1.5.2"), false);
-  assert.equal(writeVersionSupported("pi", "1.6.0"), false);
-  assert.equal(writeVersionSupported("codex", "0.168.0"), false);
-  assert.equal(writeVersionSupported("claude", "2.2.0"), false);
+test("the floor is inclusive and the cap is exclusive", () => {
+  assert.equal(writeVersionSupported("claude", TESTED_WRITE_VERSIONS.claude), true);
+  assert.equal(writeVersionSupported("claude", "2.99.99"), true);
+  assert.equal(writeVersionSupported("claude", "3.0.0"), false);
+  assert.equal(writeVersionSupported("pi", "1.99.0"), true);
+  assert.equal(writeVersionSupported("pi", "2.0.0"), false);
+  // Codex ships 0.x, so its headroom is two minor series, not a whole major.
+  assert.equal(writeVersionSupported("codex", "0.168.0"), true);
+  assert.equal(writeVersionSupported("codex", "0.169.9"), true);
+  assert.equal(writeVersionSupported("codex", "0.170.0"), false);
 });
 
-test("an older CLI is refused", () => {
+test("a build older than the floor is refused", () => {
   assert.equal(writeVersionSupported("claude", "2.1.318"), false);
   assert.equal(writeVersionSupported("grok", "1.0.69"), false);
+  assert.equal(writeVersionSupported("codex", "0.166.9"), false);
 });
 
 test("an unparseable version fails closed", () => {
@@ -45,7 +60,16 @@ test("an unparseable version fails closed", () => {
     );
 });
 
-test("the tested triple is found inside prefixed CLI text", () => {
+test("the version triple is read from prefixed CLI text", () => {
   assert.equal(writeVersionSupported("codex", "codex-cli 0.167.0 (beta)"), true);
   assert.equal(writeVersionSupported("antigravity", "v1.4.12"), true);
+  assert.equal(writeVersionSupported("grok", "grok 1.0.70 (abc123) [stable]"), true);
+});
+
+test("an unknown backend is refused", () => {
+  assert.equal(writeVersionSupported("opencode", "1.0.0"), false);
+});
+
+test("the escape hatch is named, not guessed", () => {
+  assert.equal(UNTESTED_WRITE_ENV, "PI_JOBS_UNTESTED_WRITE");
 });

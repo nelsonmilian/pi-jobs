@@ -149,7 +149,7 @@ Other actions are `backends`, `status`, `log`, and `stop`. `backends` describes 
 | `mode` | `workspace` reads the current project; `research` uses restricted native web tools in private scratch space. |
 | `write` | Default false. Enables edits and commands; requires exactly one backend. |
 | `refs` | Additional files/directories to inspect, without granting writes. |
-| `writeRoots` | Additional authorized roots; requires `write:true`. Roots canonicalize to a Git worktree root or directory. Grok currently supports only its current workspace and rejects additional roots. |
+| `writeRoots` | Additional authorized roots; requires `write:true`. The native CLI matches these paths literally and does not resolve symlinks, so pass the canonical path: `/private/tmp/...` on macOS, not `/tmp/...`. A root that does not match the path the worker writes to denies the write. Grok currently supports only its current workspace and rejects additional roots. |
 | `transcript` | Opt-in access to the parent session transcript file in workspace mode. |
 | `model`, `reasoning` | Strings or maps keyed by backend. Supported values depend on the CLI/model. |
 | `timeoutMs` | Per-run execution deadline in milliseconds. Pi: default 600000, max 3600000. Native: default 180000, max 300000. |
@@ -172,7 +172,7 @@ Pi child jobs disable general extension discovery, MCP, skills, context files, a
 
 ## Compatibility and boundaries
 
-Writes are version-gated to the exact tested release: Pi 1.5.0, Codex 0.167.0, Claude Code 2.1.319, Grok 1.0.70, Antigravity 1.4.12. The comparison is exact equality, not a minimum. Pi 1.5.2 host loading is tested, but child writes on that version remain gated pending a dedicated compatibility check. A newer installed CLI gains no write support until it is validated. Unknown profiles fail closed; there is no permissive retry.
+Writes are gated twice. First the CLI must advertise the restriction flags the adapter relies on, such as `--sandbox`, `--permission-prompts`, or `--deny`; a missing flag is refused by name. Second the version must sit inside a validated range, floor inclusive and cap exclusive: Pi `>=1.5.0 <2.0.0`, Codex `>=0.167.0 <0.170.0`, Claude Code `>=2.1.319 <3.0.0`, Grok `>=1.0.70 <2.0.0`, Antigravity `>=1.4.12 <2.0.0`. Codex is measured in minor series because a `0.x` minor bump is allowed to break. A routine CLI update therefore keeps write support, while an untested major line stays refused until it is validated. To write on a build above the cap anyway, set `PI_JOBS_UNTESTED_WRITE=1`; the job result then carries a warning naming that build. Unknown profiles fail closed; there is no permissive retry.
 
 Native CLIs launch directly, using their supported sandbox and tool-permission interfaces:
 

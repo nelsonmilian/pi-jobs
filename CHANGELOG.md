@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Changed
+
+- Workspace writes are admitted from the validated floor up to a per-backend cap instead of exact release equality, so an ordinary CLI update no longer disables writes. Ranges are floor inclusive and cap exclusive: Pi `>=1.5.0 <2.0.0`, Codex `>=0.167.0 <0.170.0`, Claude Code `>=2.1.319 <3.0.0`, Grok `>=1.0.70 <2.0.0`, Antigravity `>=1.4.12 <2.0.0`.
+- A build above the cap can be admitted on purpose with `PI_JOBS_UNTESTED_WRITE=1`. The job result then carries a warning naming that build, so the exception stays visible in the record.
+
+### Fixed
+
+- A CLI that stops advertising a required restriction flag now fails as `unsupported_cli_version` and names the missing flags. That probe error used to be swallowed into `adapter_setup_failed`.
+- Tests: 69 automated cases, up from 63. Added the write-gate range boundaries and a stub-CLI test covering both refusal paths.
+
+### Validation
+
+- Live write jobs succeeded on the three builds the exact gate used to refuse: Pi 1.5.2, Codex 0.169.0, and Claude Code 2.1.325. Each wrote one file inside a disposable repository and touched nothing else, verified from the working tree rather than the transcript. Both routes were exercised: the adapter directly, and the `jobs` tool after a host reload.
+- Grok 1.0.77 and Antigravity 1.5.9 were updated and then wrote through the `jobs` tool on 2026-11-16, one verified file each. Under the old exact gate both updates would have disabled writes on the day they landed. The capability probe accepted both new builds, so no restriction flag was renamed or dropped.
+
+### Known limitations
+
+- A write root given through a symlink is refused by the CLI sandbox. Claude Code denied `Write` under `/tmp/...` and accepted the same job under `/private/tmp/...`. Pass the canonical path.
+
 ## 0.1.0 - 2026-11-15
 
 First release of the standalone package.
