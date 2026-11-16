@@ -8,11 +8,19 @@ import {
   type ExtensionCommandContext,
 } from "@earendil-works/pi-coding-agent";
 import { Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import type { OverlayHandle, TUI } from "@earendil-works/pi-tui";
 import { JobRuntime } from "./runtime.ts";
 import { createAdapters } from "./adapters.ts";
 import { backendCatalog, resolveBackends } from "./backends.ts";
 import type { BackendDescription } from "./backends.ts";
-import { panelLines, plain, report, statusColor, summary } from "./presentation.ts";
+import {
+  panelLines,
+  plain,
+  report,
+  sidebarLines,
+  statusColor,
+  summary,
+} from "./presentation.ts";
 import type { JobSnapshot } from "./types.ts";
 
 const Selection = Type.Union([
@@ -128,7 +136,10 @@ export default function registerJobs(pi: ExtensionAPI) {
   let sessionId = "",
     generation = 0,
     stopping: Promise<void> = Promise.resolve();
-  let accepting = true;
+  // The sidebar is one overlay per session, toggled instead of reopened.
+  let sideHandle: OverlayHandle | undefined,
+    sideTui: TUI | undefined,
+    accepting = true;
   const renderBoard = () => {
     if (!context?.hasUI || !runtime) return;
     const rows = runtime
@@ -457,11 +468,92 @@ export default function registerJobs(pi: ExtensionAPI) {
       { overlay: true, overlayOptions: { width: "90%", maxHeight: "90%" } },
     );
   };
+  /**
+   * Persistent right-hand board. It never takes the keyboard and never reports
+   * blocked status, so the prompt stays usable and the terminal sees no wait.
+   * It covers the right columns instead of reflowing them, which is why it is
+   * opt-in and needs a wide terminal.
+   */
+  const toggleSidebar = async (ctx: ExtensionContext) => {
+    await stopping;
+    const board = ensure(ctx);
+    if (sideHandle) {
+      sideHandle.setHidden(!sideHandle.isHidden());
+      sideTui?.requestRender();
+      ctx.ui.notify(
+        sideHandle.isHidden()
+          ? "Jobs sidebar hidden. /jobs side shows it again."
+          : "Jobs sidebar shown.",
+        "info",
+      );
+      return;
+    }
+    if (!ctx.hasUI) {
+      ctx.ui.notify("The jobs sidebar needs the interactive UI.", "info");
+      return;
+    }
+    void ctx.ui.custom<void>((tui, theme, _keys) => {
+      sideTui = tui;
+      const refresh = setInterval(() => tui.requestRender(), 1000);
+      refresh.unref?.();
+      return {
+        render(width: number) {
+          const jobs = board
+            .list()
+            .filter(
+              (job) =>
+                job.sessionId === ctx.sessionManager.getSessionId() ||
+                job.phase !== "settled",
+            );
+          return sidebarLines(jobs).map((line) =>
+            theme.style(
+              padTo(truncateToWidth(plain(line.text), width, "…"), width),
+              {
+                fg:
+                  line.kind === "row"
+                    ? statusColor(line.job)
+                    : line.kind === "header"
+                      ? "accent"
+                      : "dim",
+                bg: "customMessageBg",
+                bold: line.kind === "header",
+              },
+            ),
+          );
+        },
+        // A non-capturing overlay is skipped by input routing, so this never runs.
+        handleInput() {},
+        invalidate() {},
+        dispose: () => {
+          clearInterval(refresh);
+          sideHandle = undefined;
+          sideTui = undefined;
+        },
+      };
+    },
+    {
+      overlay: true,
+      overlayOptions: () => ({
+        anchor: "right-center",
+        width: "26%",
+        minWidth: 30,
+        maxHeight: "70%",
+        margin: { right: 0 },
+        nonCapturing: true,
+        visible: (width: number) => width >= 140,
+      }),
+      onHandle: (handle) => {
+        sideHandle = handle;
+      },
+    });
+  };
   for (const name of ["jobs", "worker", "advisor"])
     pi.registerCommand(name, {
       description: "Inspect background jobs and saved results.",
       handler: (args, ctx: ExtensionCommandContext) =>
-        panel(args, ctx, name === "jobs" ? "all" : name),
+        name === "jobs" && args.trim() === "side"
+          ? toggleSidebar(ctx)
+          : panel(args, ctx, name === "jobs" ? "all" : name),
     });
   for (const chord of ["ctrl+shift+j", "alt+j"] as const)
     pi.registerShortcut(chord, {
@@ -487,6 +579,9 @@ export default function registerJobs(pi: ExtensionAPI) {
     context = undefined;
     sessionId = "";
     stopping = old?.shutdown() ?? Promise.resolve();
+    sideHandle?.hide();
+    sideHandle = undefined;
+    sideTui = undefined;
     try {
       oldContext?.ui.setWidget("jobs", undefined);
     } catch {

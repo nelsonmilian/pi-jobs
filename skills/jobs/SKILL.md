@@ -89,4 +89,4 @@ Completed turns are claims, not proof of task completion. Inspect reported chang
 
 If a backend reports authentication, model compatibility, or an unsupported CLI version, report that cause and use the corresponding CLI's supported setup/version-validation path. Do not weaken permissions, bypass version checks, or retry repeatedly without a relevant change.
 
-The public tool is `jobs`; old `worker`/`advisor`, `question`, `providers`, and `ask` calls are obsolete. `/jobs`, `/worker`, and `/advisor` open inspection views. `/skill:jobs` explicitly loads these instructions.
+The public tool is `jobs`; old `worker`/`advisor`, `question`, `providers`, and `ask` calls are obsolete. `/jobs`, `/worker`, and `/advisor` open inspection views. `/jobs side` toggles a persistent read-only board on the right edge for the user; it takes no input, so use the tool to act on jobs. `/skill:jobs` explicitly loads these instructions.

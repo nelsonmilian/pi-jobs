@@ -45,15 +45,20 @@ test("the panel draws padded rows on a themed surface and answers to esc", async
   const handler = typeof command === "function" ? command : command.handler;
 
   let factory;
+  let overlayOptions;
+  let opened = 0;
   const ctx = {
     cwd: agent,
     hasUI: true,
     sessionManager: { getSessionId: () => "panel-test" },
     ui: {
       setWidget() {},
+      notify() {},
       getToolsExpanded: () => false,
-      custom: (build) => {
+      custom: (build, options) => {
         factory = build;
+        overlayOptions = options;
+        opened++;
         return Promise.resolve(undefined);
       },
     },
@@ -103,4 +108,65 @@ test("the panel draws padded rows on a themed surface and answers to esc", async
   assert.equal(closed, false, "navigation keeps the panel open");
   view.handleInput("\x1b");
   assert.equal(closed, true, "esc closes the panel");
+
+  // The sidebar is a persistent right board. It must not take the keyboard and
+  // must not claim pi is waiting on the user.
+  await handler("side", ctx);
+  assert.equal(opened, 2, "the sidebar opened its own overlay");
+  assert.ok(overlayOptions, "the sidebar passed overlay options");
+  assert.equal(
+    overlayOptions.blocked,
+    undefined,
+    "a board that cannot be answered must not report a wait",
+  );
+  const placement = overlayOptions.overlayOptions();
+  assert.equal(placement.nonCapturing, true, "the prompt keeps the keyboard");
+  assert.equal(placement.anchor, "right-center");
+  assert.equal(placement.margin.right, 0);
+  assert.equal(placement.visible(120), false, "narrow terminals lose the board");
+  assert.equal(placement.visible(160), true);
+
+  let hidden = false;
+  overlayOptions.onHandle?.({
+    hide: () => {},
+    setHidden: (value) => {
+      hidden = value;
+    },
+    isHidden: () => hidden,
+    focus: () => {},
+    unfocus: () => {},
+    isFocused: () => false,
+    getBounds: () => undefined,
+  });
+
+  const sideStyles = [];
+  const side = factory(
+    tui,
+    {
+      style: (text, options) => {
+        sideStyles.push(options);
+        return text;
+      },
+    },
+    keys,
+    () => {},
+  );
+  const sideLines = side.render(34);
+  assert.ok(sideLines.length >= 2);
+  assert.ok(
+    sideLines.every((line) => visibleWidth(line) === 34),
+    "every sidebar row fills the board width",
+  );
+  assert.match(sideLines.join("\n"), /JOBS 0 active · 0 done/);
+  assert.match(sideLines.join("\n"), /no jobs yet/);
+  for (const style of sideStyles) {
+    assert.equal(style.bg, "customMessageBg");
+    assert.ok(FG_TOKENS.includes(style.fg), `foreground token ${style.fg}`);
+  }
+
+  await handler("side", ctx);
+  assert.equal(hidden, true, "a second /jobs side hides the board");
+  assert.equal(opened, 2, "hiding does not open another overlay");
+  await handler("side", ctx);
+  assert.equal(hidden, false, "a third shows it again");
 });

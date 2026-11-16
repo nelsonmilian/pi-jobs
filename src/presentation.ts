@@ -10,16 +10,24 @@ export const plain = (text: string) =>
     .replace(/\t/g, "  ")
     .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
 
+/** Cost text shared by the list row and the sidebar row. */
+const costText = (job: JobSnapshot): string => {
+  const costs = job.results.map((result) => result.usage.costUsd);
+  const known = costs.filter((cost): cost is number => cost !== undefined);
+  if (!known.length) return "";
+  const total = known.reduce((sum, cost) => sum + cost, 0);
+  const partial = known.length < job.providers.length ? " + unknown" : "";
+  return total >= 0.01
+    ? ` $${total.toFixed(2)}${partial}`
+    : ` $${total.toFixed(4)}${partial}`;
+};
+
 /** One scannable line per job. Elapsed time appears once a run is final, unless `live`. */
 export function row(
   job: JobSnapshot,
   options: { live?: boolean } = {},
 ): string {
-  const costs = job.results.map((result) => result.usage.costUsd);
-  const known = costs.filter((cost): cost is number => cost !== undefined);
-  const cost = known.length
-    ? ` $${known.reduce((sum, cost) => sum + cost, 0).toFixed(4)}${known.length < job.providers.length ? " + unknown" : ""}`
-    : "";
+  const cost = costText(job);
   const final = job.finishedAt !== undefined;
   // A frozen tool result that prints its own clock disagrees with the live board
   // seconds later, so only the live surface may show a running elapsed time.
@@ -52,6 +60,63 @@ export type PanelLine =
   | { kind: "hint"; text: string }
   | { kind: "body"; text: string }
   | { kind: "row"; text: string; job: JobSnapshot };
+
+const SETTLED_GLYPH: Record<string, string> = {
+  completed: "✓",
+  failed: "✗",
+  partial: "~",
+  cancelled: "-",
+};
+const ACTIVE_GLYPH: Record<string, string> = {
+  preparing: "P",
+  running: "R",
+  stopping: "S",
+  finalizing: "F",
+};
+
+/** Compact status mark. Color carries the same signal, so a plain terminal still reads. */
+export const glyph = (job: JobSnapshot): string =>
+  job.phase !== "settled"
+    ? (ACTIVE_GLYPH[job.phase] ?? "·")
+    : (SETTLED_GLYPH[job.status] ?? "·");
+
+/** Drop the job id framing and the random suffix, so a named job reads as its name. */
+export const shortId = (job: JobSnapshot): string => {
+  const core = job.id
+    .replace(/^j-/, "")
+    .replace(/-[0-9a-f]{8}$/, "")
+    .slice(0, 28);
+  return core || job.id.slice(-8);
+};
+
+/**
+ * Rows for the narrow sidebar: status mark, short name, cost. Newest first, so the
+ * job you just started is at the top.
+ */
+export function sidebarLines(
+  jobs: JobSnapshot[],
+  view: { limit?: number } = {},
+): PanelLine[] {
+  const limit = view.limit ?? 10;
+  const sorted = [...jobs].sort((a, b) => b.startedAt - a.startedAt);
+  const active = sorted.filter((job) => job.phase !== "settled").length;
+  const shown = sorted.slice(0, limit);
+  const lines: PanelLine[] = [
+    {
+      kind: "header",
+      text: `JOBS ${active} active · ${sorted.length - active} done`,
+    },
+    ...shown.map((job) => ({
+      kind: "row" as const,
+      text: `${glyph(job)} ${shortId(job)}${costText(job)}`,
+      job,
+    })),
+  ];
+  if (sorted.length > shown.length)
+    lines.push({ kind: "hint", text: `+${sorted.length - shown.length} more` });
+  if (!sorted.length) lines.push({ kind: "hint", text: "no jobs yet" });
+  return lines;
+}
 
 /**
  * Panel content and order, without theme or width. The extension owns color and

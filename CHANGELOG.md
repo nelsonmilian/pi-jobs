@@ -14,11 +14,13 @@
 
 ### Interface
 
+- `/jobs side` toggles a persistent board anchored to the right edge: one row per job with a status mark, short name, and cost, newest first. It opens with `nonCapturing`, so the editor keeps the keyboard, and it omits the `blocked` option, so pi reports no wait on its account. It is read-only; the `/jobs` panel still does the interaction. It draws only on terminals 140 columns or wider.
+- Sidebar rows read without color: `✓` completed, `✗` failed, `~` partial, `-` cancelled, and `R`/`P`/`S`/`F` for running, preparing, stopping, and finalizing.
 - The `/jobs` panel draws a filled card instead of bare lines over the transcript. Rows sit on `customMessageBg`, the selected row on `selectedBg` in bold, and each row keeps a `▸` gutter so selection survives a terminal without color or bold.
 - The list opens compact and `Enter` toggles the report for the selected job. Previously `Enter` closed the panel while the header advertised only `Esc`, and the report always filled the panel.
 - Elapsed time prints only once a run settles, so a frozen tool result no longer shows a clock the live board contradicts seconds later. The live board keeps timing running jobs.
 - CLI text containing tabs no longer breaks panel width; tabs become spaces and newlines survive.
-- Tests: 79 automated cases, up from 69. Added panel content, padding, background tokens, and key bindings, driven through the real overlay factory with a stub theme.
+- Tests: 83 automated cases, up from 69. Added panel and sidebar content, padding, theme tokens, overlay placement, and key bindings, driven through the real overlay factories with a stub theme.
 
 ### Validation
 
@@ -28,6 +30,7 @@
 ### Known limitations
 
 - A write root given through a symlink is refused by the CLI sandbox. Claude Code denied `Write` under `/tmp/...` and accepted the same job under `/private/tmp/...`. Pass the canonical path.
+- The sidebar covers the right columns of the transcript and editor; pi overlays cannot reflow the text behind them. Hide it with `/jobs side` when the covered text matters.
 
 ## 0.1.0 - 2026-11-15
 

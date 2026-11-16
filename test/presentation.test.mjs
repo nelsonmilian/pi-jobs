@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  glyph,
   panelLines,
   plain,
   row,
+  shortId,
+  sidebarLines,
   statusColor,
   summary,
 } from "../src/presentation.ts";
@@ -52,10 +55,10 @@ test("a settled job reports its elapsed time", () => {
 });
 
 test("cost prints once and flags providers without a figure", () => {
-  assert.match(row(done()), / \$0\.2500$/);
+  assert.match(row(done()), / \$0\.25$/);
   assert.match(
     row(done({ providers: ["claude", "codex"], backends: ["claude", "codex"] })),
-    / \$0\.2500 \+ unknown/,
+    / \$0\.25 \+ unknown/,
   );
 });
 
@@ -112,6 +115,48 @@ test("an empty list says so", () => {
   });
   assert.match(lines[0].text, /all sessions/);
   assert.equal(lines.at(-1).text, "No jobs.");
+});
+
+test("the sidebar row is short, marked, and costed", () => {
+  const lines = sidebarLines([
+    job({ id: "j-tp-claude-24f8dfd7" }),
+    done({
+      id: "j-tp-agy-b7162e36",
+      startedAt: Date.parse("2026-11-16T10:05:00Z"),
+    }),
+  ]);
+  assert.equal(lines[0].kind, "header");
+  assert.equal(lines[0].text, "JOBS 1 active · 1 done");
+  assert.equal(lines[1].text, "✓ tp-agy $0.25", "newest job first");
+  assert.ok(lines[2].text.startsWith("R tp-claude"));
+});
+
+test("the sidebar lists the newest ten and counts the rest", () => {
+  const many = Array.from({ length: 12 }, (_, i) =>
+    done({ id: `j-n${i}-x`, startedAt: 1000 + i, finishedAt: 2000 + i }),
+  );
+  const lines = sidebarLines(many);
+  const rows = lines.filter((line) => line.kind === "row");
+  assert.equal(rows.length, 10);
+  assert.equal(rows[0].job.id, "j-n11-x");
+  assert.ok(lines.some((line) => line.text === "+2 more"));
+});
+
+test("the sidebar says so when empty", () => {
+  const lines = sidebarLines([]);
+  assert.equal(lines.length, 2);
+  assert.equal(lines[1].text, "no jobs yet");
+});
+
+test("status marks read without color", () => {
+  assert.equal(glyph(job()), "R");
+  assert.equal(glyph(job({ phase: "preparing" })), "P");
+  assert.equal(glyph(done()), "✓");
+  assert.equal(glyph(done({ status: "failed" })), "✗");
+  assert.equal(glyph(done({ status: "partial" })), "~");
+  assert.equal(glyph(done({ status: "cancelled" })), "-");
+  assert.equal(shortId(job({ id: "j-tp-agy-b7162e36" })), "tp-agy");
+  assert.equal(shortId(job({ id: "j-24f8dfd7" })), "24f8dfd7");
 });
 
 test("a long list windows and counts what is hidden", () => {

@@ -114,6 +114,8 @@ Pi identifies an npm package by name, a git package by repository URL without th
 
 `/jobs` opens the inspection panel. `/worker` and `/advisor` are Pi and native filters of that panel; the `jobs` tool replaces the separate `worker` and `advisor` tools. The panel draws a filled card over the transcript: `j`/`k` move, `Enter` shows or hides the selected report, `w`/`a`/`b` filter by kind, `s` toggles session scope, and `Esc` closes. Rows are colored by outcome and the selected row keeps a `▸` gutter, so selection survives a monochrome terminal. The running clock belongs to the live board above the editor; a saved report prints elapsed time only once a run settles.
 
+`/jobs side` toggles a persistent board pinned to the right edge: status mark, short name, and cost per job, newest first. It never takes the keyboard and never reports a wait, so you keep typing. It is read-only; interaction stays in `/jobs`. Pi overlays cover text instead of reflowing it, so the board hides the rightmost columns of whatever is behind it. It draws itself only on terminals at least 140 columns wide, and the same command hides it again.
+
 Start a read-only project review with Pi:
 
 ```json
