@@ -530,6 +530,36 @@ test("workspace baseline precedes the first edit and unconfirmed cleanup quarant
   );
 });
 
+test("a quarantined lease drops its launch flag and a release is final", async (t) => {
+  const { acquireLease } = await implementation("workspace");
+  const root = await fixture(t);
+  const workspace = join(root, "repo");
+  const dir = join(root, "locks");
+  await mkdir(workspace);
+  const lease = await acquireLease(dir, [workspace], "flagged");
+  await lease.beginLaunch();
+  assert.equal(
+    JSON.parse(await readFile(join(dir, "flagged.json"), "utf8")).launching,
+    true,
+    "launch intent is recorded before spawn",
+  );
+  lease.quarantine();
+  const record = JSON.parse(await readFile(join(dir, "flagged.json"), "utf8"));
+  assert.equal(record.quarantined, true);
+  assert.equal(
+    record.launching,
+    undefined,
+    "a settled quarantine does not also claim a launch is in flight",
+  );
+  await lease.release();
+  lease.quarantine();
+  await assert.rejects(
+    () => readFile(join(dir, "flagged.json"), "utf8"),
+    /ENOENT/,
+    "a released lease is not written back into existence",
+  );
+});
+
 test("a failed report write still resolves waiters and foreign control is rejected", async (t) => {
   const { JobRuntime } = await implementation("runtime");
   const root = await fixture(t);

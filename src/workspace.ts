@@ -139,6 +139,10 @@ export async function acquireLease(
       } catch {
         throw Error("workspace_busy: unreadable lease requires inspection.");
       }
+      // A dead owner with no live children and no unresolved launch intent is
+      // reclaimable. A quarantined lease is not: cleanup that could not be
+      // confirmed means the recorded child set may be incomplete, so an operator
+      // clears it by removing the lease file once nothing is writing.
       if (
         !old.launching &&
         !old.quarantined &&
@@ -180,7 +184,11 @@ export async function acquireLease(
       writeFileSync(file, JSON.stringify(record), { mode: 0o600 });
     },
     quarantine: () => {
+      if (released) return;
       record.quarantined = true;
+      // A settled quarantine must not also claim a launch is still in flight, and
+      // a released lease must not be written back into existence.
+      delete record.launching;
       writeFileSync(file, JSON.stringify(record), { mode: 0o600 });
     },
     release: async () => {
