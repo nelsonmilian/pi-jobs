@@ -8,20 +8,102 @@ This is an early private preview. The repository is private and npm publishing i
 
 Requires Node.js 24 or newer and Pi. The host extension and skill loader are tested against Pi 1.5.2. Install only the native CLIs you intend to use and authenticate them separately. Install the sandbox dependencies required by each CLI on your platform. This extension requires POSIX process groups; native Windows is unsupported. Native sandbox support and scope are determined by the selected CLI.
 
-While the repository is private, clone it using your GitHub credentials and install the local package:
+The package declares Pi's host modules in `peerDependencies` and Pi supplies them, so the runtime needs no dependency install of its own.
+
+### From git
 
 ```sh
-gh repo clone nelsonmilian/pi-jobs
-cd pi-jobs
-npm ci --ignore-scripts
-pi install .
+pi install git:github.com/nelsonmilian/pi-jobs@v0.1.0
 ```
 
-Run `/reload` in Pi. Avoid loading another copy of the jobs extension at the same time. Once repository access is available, Pi also supports `pi install git:github.com/nelsonmilian/pi-jobs`.
+Works once the repository is public. Pi clones the package into its own package directory. Install the tag, not the branch: an unpinned git install follows the default branch, and `pi update --extensions` resets it to the remote ref. Pinning a ref that does not exist fails the install, with `Error: git checkout v0.1.0 failed with code 1`.
 
-The package registers its bundled [jobs skill](skills/jobs/SKILL.md) on startup and reload, and the active tool tells the agent to read it before delegating. `/skill:jobs` loads it explicitly. `/jobs` opens the inspection panel. `/worker` and `/advisor` are Pi/native filters of that panel.
+### For one session
+
+```sh
+pi -e git:github.com/nelsonmilian/pi-jobs
+```
+
+Adds nothing to settings. Pi caches the source under `~/.pi/agent/tmp/extensions/` and checks it on every start and `/reload`.
+
+### In one project
+
+```sh
+pi install -l git:github.com/nelsonmilian/pi-jobs@v0.1.0
+```
+
+`-l` (or `--local`) writes the entry to `.pi/settings.json`. Pi loads a project entry only after you grant project trust. Without the flag, the entry goes to `~/.pi/agent/settings.json`.
+
+### From a clone
+
+Use this path while the repository is private, or while developing the package.
+
+```sh
+gh repo clone nelsonmilian/pi-jobs   # git clone git@github.com:nelsonmilian/pi-jobs.git once public
+pi install ./pi-jobs
+```
+
+A local source loads from its own path. Pi does not copy it and does not install or modify its dependencies. Move or delete the clone and the entry stops loading; install again from the new path. `pi install` may store a local path relative to the settings file that declares it, and `pi list` shows where it resolves. Pass an absolute path unless the clone sits beside that file.
+
+Run `npm ci --ignore-scripts` in the clone only to develop. It supplies TypeScript, the Node types, and the pinned Pi packages for `npm run check` and the live smoke scripts. The runtime does not need any of them.
+
+### In a discovered directory
+
+```sh
+cp -R pi-jobs ~/.pi/agent/extensions/jobs
+```
+
+Pi discovers `~/.pi/agent/extensions/*/package.json` with a `pi.extensions` field and reloads discovered code with `/reload`. The project scope is `.pi/extensions/`. Delete the directory to remove the extension. This path writes no settings entry, so `pi list` does not show it.
+
+While developing, a discovered shim can point at a working tree instead of a copy:
+
+```ts
+// ~/.pi/agent/extensions/jobs/index.ts
+import jobs from "/absolute/path/to/pi-jobs/index.ts";
+export default function register(pi) { jobs(pi); }
+```
+
+`/reload` then loads working-tree changes. Annotated version: import `ExtensionAPI` from `@earendil-works/pi-coding-agent` and type the `pi` parameter. Publish the package, not the shim.
+
+### Verify
+
+1. `pi list` prints `User packages:` with each stored source and the path it resolves to. Discovered directories do not appear there; check the directory instead. A failed install leaves no entry behind.
+2. Start Pi and run `/reload`, or restart Pi.
+3. Run `/jobs`. The inspection panel opens with the job actions.
+4. Run `/skill:jobs` to load the bundled [jobs skill](skills/jobs/SKILL.md) explicitly. The tool description tells the agent to read it before delegating, so an explicit load is rarely needed.
+5. Call the tool with `{"action":"backends"}`. It reports backend profiles. It does not prove a native CLI is installed, logged in, or able to run a job.
+
+### Load part of the package
+
+To take the tool without the skill, or the reverse, use the object form in settings:
+
+```json
+{
+  "packages": [
+    { "source": "git:github.com/nelsonmilian/pi-jobs@v0.1.0", "skills": [] }
+  ]
+}
+```
+
+Omit a resource property to load everything the package declares, or set it to `[]` to load none of that type. `pi config` toggles discovered resources; `pi config --local` starts in project scope.
+
+### Update and remove
+
+```sh
+pi update git:github.com/nelsonmilian/pi-jobs   # one package
+pi update --extensions                          # every installed package
+pi remove git:github.com/nelsonmilian/pi-jobs   # alias: pi uninstall
+```
+
+Pass the same source string you installed, and add `-l` for a project entry. Removal deletes the settings entry only. Job history stays under Pi's configured agent directory (`getAgentDir()`, normally `~/.pi/agent`) in `workers/`, `advisors/`, and `job-locks/`. Delete those directories to clear prompts, logs, and reports.
+
+### One copy at a time
+
+Pi identifies an npm package by name, a git package by repository URL without the ref, and a local package by resolved absolute path. Two source forms for the same code are two packages, and both load. Keep one entry. Check `pi list` and `pi config`, and check the discovered directories separately.
 
 ## Use
+
+`/jobs` opens the inspection panel. `/worker` and `/advisor` are Pi and native filters of that panel; the `jobs` tool replaces the separate `worker` and `advisor` tools.
 
 Start a read-only project review with Pi:
 
