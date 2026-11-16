@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Corrected
+
+- State that workspace writes are gated to the exact tested CLI version, by exact equality rather than as a minimum. The 0.1.0 wording read as a range.
+- Correct the install documentation: a `skills` filter does not remove the skill that `index.ts` reports at runtime, `pi remove` also removes a cloned git checkout, package updates do not move a configured ref, and a discovered-directory copy carries `.git` and `node_modules`.
+- Record that a git install needs the tag on the remote, and add that step to the release checklist.
+
+### Tests
+
+- Cover the write version gate: accepted, newer, older, and unparseable versions.
+- Cover the POSIX platform guard: `submit` refuses `win32` before a job record exists, and accepts the same request on a POSIX platform.
+- Rename the redaction test to the helper-level behavior it asserts. The adapter call sites stay with the live smoke scripts.
+
 ## 0.1.0 - 2026-11-15
 
 First release of the standalone package.

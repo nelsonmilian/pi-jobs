@@ -16,7 +16,7 @@ The package declares Pi's host modules in `peerDependencies` and Pi supplies the
 pi install git:github.com/nelsonmilian/pi-jobs@v0.1.0
 ```
 
-Works once the repository is public. Pi clones the package into its own package directory. Install the tag, not the branch: an unpinned git install follows the default branch, and `pi update --extensions` resets it to the remote ref. Pinning a ref that does not exist fails the install, with `Error: git checkout v0.1.0 failed with code 1`.
+Works once the repository is public. Pi clones the package into its own package directory. Install the tag, not the branch. A pinned git source stays pinned: package updates reconcile the checkout but do not move a configured ref. Pinning a ref that does not exist fails the install, with `Error: git checkout v0.1.0 failed with code 1`.
 
 ### For one session
 
@@ -53,7 +53,7 @@ Run `npm ci --ignore-scripts` in the clone only to develop. It supplies TypeScri
 cp -R pi-jobs ~/.pi/agent/extensions/jobs
 ```
 
-Pi discovers `~/.pi/agent/extensions/*/package.json` with a `pi.extensions` field and reloads discovered code with `/reload`. The project scope is `.pi/extensions/`. Delete the directory to remove the extension. This path writes no settings entry, so `pi list` does not show it.
+Pi discovers `~/.pi/agent/extensions/*/package.json` with a `pi.extensions` field and reloads discovered code with `/reload`. The project scope is `.pi/extensions/`. Delete the directory to remove the extension. This path writes no settings entry, so `pi list` does not show it. The copy carries `.git` and `node_modules` with it; delete them in the copy for a clean tree.
 
 While developing, a discovered shim can point at a working tree instead of a copy:
 
@@ -75,17 +75,11 @@ export default function register(pi) { jobs(pi); }
 
 ### Load part of the package
 
-To take the tool without the skill, or the reverse, use the object form in settings:
+The package declares one resource, the extension at `./index.ts`, so there is nothing partial to load: an `extensions` filter either keeps the tool or removes it.
 
-```json
-{
-  "packages": [
-    { "source": "git:github.com/nelsonmilian/pi-jobs@v0.1.0", "skills": [] }
-  ]
-}
-```
+The bundled skill is not in that manifest. `index.ts` reports it at runtime through `resources_discover`, so a `skills` filter does not remove it. To make the skill filterable, declare it under `pi.skills` in `package.json` and drop the runtime path.
 
-Omit a resource property to load everything the package declares, or set it to `[]` to load none of that type. `pi config` toggles discovered resources; `pi config --local` starts in project scope.
+Filters narrow only what a package declares: omit a property to load all of that resource type, set it to `[]` to load none, and never expect a filter to expose an undeclared resource. `pi config` toggles discovered resources; `pi config --local` starts in project scope.
 
 ### Update and remove
 
@@ -95,7 +89,7 @@ pi update --extensions                          # every installed package
 pi remove git:github.com/nelsonmilian/pi-jobs   # alias: pi uninstall
 ```
 
-Pass the same source string you installed, and add `-l` for a project entry. Removal deletes the settings entry only. Job history stays under Pi's configured agent directory (`getAgentDir()`, normally `~/.pi/agent`) in `workers/`, `advisors/`, and `job-locks/`. Delete those directories to clear prompts, logs, and reports.
+Pass the same source string you installed, and add `-l` for a project entry. `pi remove` deletes the settings entry, and for a git source it also removes the cloned checkout under Pi's package directory. Job history stays under Pi's configured agent directory (`getAgentDir()`, normally `~/.pi/agent`) in `workers/`, `advisors/`, and `job-locks/`. Delete those directories to clear prompts, logs, and reports.
 
 ### One copy at a time
 
@@ -163,7 +157,7 @@ Pi child jobs disable general extension discovery, MCP, skills, context files, a
 
 ## Compatibility and boundaries
 
-Writes are version-gated: Pi 1.5.0, Codex 0.167.0, Claude Code 2.1.319, Grok 1.0.70, Antigravity 1.4.12. Pi 1.5.2 host loading is tested, but child writes on that version remain gated pending a dedicated compatibility check. A newer installed CLI does not automatically gain write support. Unknown profiles fail closed; there is no permissive retry.
+Writes are version-gated to the exact tested release: Pi 1.5.0, Codex 0.167.0, Claude Code 2.1.319, Grok 1.0.70, Antigravity 1.4.12. The comparison is exact equality, not a minimum. Pi 1.5.2 host loading is tested, but child writes on that version remain gated pending a dedicated compatibility check. A newer installed CLI gains no write support until it is validated. Unknown profiles fail closed; there is no permissive retry.
 
 Native CLIs launch directly, using their supported sandbox and tool-permission interfaces:
 

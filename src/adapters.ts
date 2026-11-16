@@ -705,6 +705,27 @@ export async function runProtocol(
   }
 }
 
+/**
+ * CLI versions whose workspace-write behavior was validated by direct run.
+ * The comparison is exact on purpose: a newer version is refused until it is
+ * tested, never assumed compatible. An unknown backend is refused too.
+ */
+export const TESTED_WRITE_VERSIONS: Record<Backend, string> = {
+  pi: "1.5.0",
+  codex: "0.167.0",
+  claude: "2.1.319",
+  grok: "1.0.70",
+  antigravity: "1.4.12",
+};
+
+/** True only for the exact tested version of `backend`; anything else fails closed. */
+export const writeVersionSupported = (
+  backend: Backend,
+  version: string,
+): boolean =>
+  (typeof version === "string" ? version.match(/\d+\.\d+\.\d+/)?.[0] : undefined) ===
+  TESTED_WRITE_VERSIONS[backend];
+
 export function createAdapter(
   backend: Backend,
   env: NodeJS.ProcessEnv = process.env,
@@ -718,17 +739,7 @@ export function createAdapter(
       try {
         const checked = await probe(context.signal);
         context.signal.throwIfAborted();
-        if (
-          spec.write &&
-          checked.version.match(/\d+\.\d+\.\d+/)?.[0] !==
-            {
-              pi: "1.5.0",
-              codex: "0.167.0",
-              claude: "2.1.319",
-              grok: "1.0.70",
-              antigravity: "1.4.12",
-            }[backend]
-        )
+        if (spec.write && !writeVersionSupported(backend, checked.version))
           return failed(
             "unsupported_cli_version",
             "Workspace writes require a tested CLI version. See the jobs README for supported versions.",

@@ -93,7 +93,9 @@ test("research keeps native sandboxing and file/command tool restrictions", asyn
   }
 });
 
-test("successful results and diagnostics redact known credentials", () => {
+// Covers the helper only. The adapter call sites that apply it to event text and
+// result text are exercised by the live smoke scripts, not by this test.
+test("the redaction helper strips env values and token patterns", () => {
   assert.equal(
     redact("my-secret-value Bearer opaque-token sk-abcdefghijklmnop", {
       TEST_API_KEY: "my-secret-value",

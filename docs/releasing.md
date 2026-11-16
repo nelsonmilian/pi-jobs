@@ -9,3 +9,4 @@
 - Enable and verify GitHub private vulnerability reporting; update SECURITY.md.
 - Review MIT licensing, package name, changelog, and version. Change repository visibility only with owner authorization. Remove package.json private only when npm publication is explicitly approved.
 - Tag the reviewed commit and document the supported install reference. No publish workflow is included.
+- Push the tagged commit and the tag itself. A git install clones from the remote, so an unpushed tag fails with `Error: git checkout <ref> failed with code 1`.
