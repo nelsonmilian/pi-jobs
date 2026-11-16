@@ -64,9 +64,9 @@ test("a recovered job settles with an end time and no pointer stuck pending", ()
       job.finishedAt >= job.startedAt,
       "the recovered end time follows the recorded start",
     );
-    assert.equal(
+    assert.deepEqual(
       job.notification,
-      "suppressed",
+      { state: "suppressed", reason: "owner_gone" },
       "nothing left owns the record, so no pointer can fire",
     );
     assert.notEqual(
@@ -109,7 +109,53 @@ test("the recovered end time is the recorded start when no end was written", () 
     const job = new JobStore(root).read("j-dead-2");
     assert.equal(job.status, "interrupted");
     assert.ok(job.finishedAt >= startedAt, "elapsed time never runs backwards");
-    assert.equal(job.notification, "suppressed");
+    assert.deepEqual(job.notification, {
+      state: "suppressed",
+      reason: "owner_gone",
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a record written before the pointer carried a reason still reads", () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-jobs-store-"));
+  const settled = (id, extra) => ({
+    schemaVersion: 2,
+    id,
+    kind: "worker",
+    backends: ["pi"],
+    providers: ["pi"],
+    phase: "settled",
+    status: "completed",
+    outcome: "succeeded",
+    pid: process.pid,
+    startedAt: Date.now() - 1000,
+    finishedAt: Date.now(),
+    results: [],
+    runs: {},
+    roots: [],
+    readResultIds: [],
+    notes: [],
+    logPath: `/tmp/${id}.log`,
+    reportPath: `/tmp/${id}.report.json`,
+    ...extra,
+  });
+  try {
+    seed(root, "j-old-1", settled("j-old-1", { notification: "queued" }));
+    seed(root, "j-old-2", {
+      ...settled("j-old-2", { notification: "failed" }),
+      notificationError: "host rejected",
+      persistence: "failed",
+    });
+    const store = new JobStore(root);
+    assert.deepEqual(store.read("j-old-1").notification, { state: "queued" });
+    assert.deepEqual(store.read("j-old-1").persistence, "ok");
+    assert.deepEqual(store.read("j-old-2").notification, {
+      state: "failed",
+      error: "host rejected",
+    });
+    assert.deepEqual(store.read("j-old-2").persistence, { failed: "unknown" });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

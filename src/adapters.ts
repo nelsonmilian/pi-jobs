@@ -172,6 +172,14 @@ export async function prepareCLI(
   spec: RunSpec,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<Prepared> {
+  // A research run carries no write field, so a JavaScript caller that sets one is
+  // refused here instead of being silently downgraded by the backend.
+  if (spec.mode !== "workspace" && (spec as { write?: boolean }).write)
+    throw Error(
+      "invalid_run_spec: only a workspace run may write; pass mode workspace.",
+    );
+  const workspaceSpec = spec.mode === "workspace" ? spec : undefined;
+  const writes = !!workspaceSpec?.write;
   if (spec.backend === "pi") {
     const extensions: unknown = JSON.parse(env.PI_JOBS_PI_EXTENSIONS ?? "[]");
     if (!Array.isArray(extensions))
@@ -200,7 +208,7 @@ export async function prepareCLI(
           "--no-mcp",
           "--offline",
           "--tools",
-          spec.write
+          writes
             ? "read,bash,edit,write,grep,find,ls"
             : "read,grep,find,ls",
           ...(spec.model ? ["--model", spec.model] : []),
@@ -218,14 +226,16 @@ export async function prepareCLI(
   checkSelection(spec.model, "model");
   checkSelection(spec.effort, "effort");
   const cwd = await realpath(await mkdtemp(join(tmpdir(), "pi-job-")));
-  const workspace = spec.mode === "workspace";
+  const workspace = !!workspaceSpec;
   try {
     const runCwd = workspace ? await realpath(spec.cwd) : cwd;
-    const readRoots = workspace
-      ? [...new Set([runCwd, ...(spec.readRoots ?? [])])]
+    const readRoots = workspaceSpec
+      ? [...new Set([runCwd, ...(workspaceSpec.readRoots ?? [])])]
       : [];
     const writeRoots =
-      workspace && spec.write ? (spec.writeRoots ?? [runCwd]) : [];
+      workspaceSpec && workspaceSpec.write
+        ? (workspaceSpec.writeRoots ?? [runCwd])
+        : [];
     const childEnv: NodeJS.ProcessEnv = {
       ...env,
       PWD: runCwd,
@@ -245,7 +255,7 @@ export async function prepareCLI(
         GROK_WEB_FETCH: "1",
         GROK_MEMORY: "0",
         GROK_SUBAGENTS: "0",
-        GROK_WRITE_FILE: workspace && spec.write ? "1" : "0",
+        GROK_WRITE_FILE: writes ? "1" : "0",
         GROK_WORKFLOWS: "0",
       });
       for (const source of ["CURSOR", "CLAUDE"])
@@ -267,7 +277,7 @@ export async function prepareCLI(
             model: spec.model,
             reasoning: spec.effort,
             mode: spec.mode,
-            write: spec.write,
+            write: writes,
             readRoots,
             writeRoots,
           }),
@@ -795,7 +805,9 @@ export function createAdapter(
         const checked = await probe(context.signal);
         context.signal.throwIfAborted();
         const outsideRange =
-          spec.write && !writeVersionSupported(backend, checked.version);
+          spec.mode === "workspace" &&
+          spec.write &&
+          !writeVersionSupported(backend, checked.version);
         if (outsideRange && !acceptsUntestedWrite(env))
           return failed(
             "unsupported_cli_version",

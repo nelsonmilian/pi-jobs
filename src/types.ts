@@ -7,8 +7,7 @@ export type Outcome =
   | "timed_out"
   | "interrupted";
 export type StopReason = "user" | "deadline" | "shutdown";
-export type Phase =
-  "preparing" | "running" | "stopping" | "finalizing" | "settled";
+export type Phase = ExecutionState["phase"];
 export type ExecutionState =
   | { phase: "preparing" }
   | { phase: "running"; startedAt: number }
@@ -84,19 +83,30 @@ export type RunEvent =
       evidence: "reported" | "requested";
     }
   | { type: "usage"; totals: UsageTotals };
-export interface RunSpec {
-  mode?: "workspace" | "research";
-  readRoots?: string[];
-  writeRoots?: string[];
+export interface RunSpecBase {
   runId: string;
   backend: Backend;
   cwd: string;
   prompt: string;
   model?: string;
   effort?: string;
-  write: boolean;
   timeoutMs: number;
 }
+/**
+ * Access is one choice, not two fields that can disagree. A research run carries no
+ * `write` at all, so it cannot ask for edit tools its mode forbids, and a workspace
+ * run states plainly whether it may write.
+ */
+export type RunSpec =
+  | (RunSpecBase & { mode: "research" })
+  | (
+      RunSpecBase & {
+        mode: "workspace";
+        write: boolean;
+        readRoots?: string[];
+        writeRoots?: string[];
+      }
+    );
 export interface RunContext {
   beforeSpawn?: () => Promise<void>;
   signal: AbortSignal;
@@ -136,8 +146,21 @@ export interface RootChange {
   attribution: string;
   diffStat: string;
 }
+/**
+ * How the completion pointer for this job was handled. The reason travels inside
+ * the state, so a failure detail cannot be parked on a state that has no failure.
+ */
 export type NotificationState =
-  "disabled" | "pending" | "sending" | "queued" | "suppressed" | "failed";
+  | { state: "disabled"; reason: "request" | "no_sink" | "legacy" }
+  | { state: "pending" }
+  | { state: "sending" }
+  | { state: "queued" }
+  | { state: "suppressed"; reason: "read" | "owner_closed" | "owner_gone" }
+  | { state: "failed"; error: string };
+/** Which store write failed. One bare flag used to cover three different stores. */
+export type Persistence =
+  | "ok"
+  | { failed: "meta" | "log" | "report" | "unknown" };
 export interface JobSnapshot {
   mode?: "workspace" | "research";
   schemaVersion: 2;
@@ -168,8 +191,7 @@ export interface JobSnapshot {
   roots: RootChange[];
   readResultIds: string[];
   notification: NotificationState;
-  notificationError?: string;
-  persistence: "ok" | "failed";
+  persistence: Persistence;
   notes: string[];
   logPath: string;
   reportPath: string;

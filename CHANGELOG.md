@@ -6,6 +6,9 @@
 
 - Workspace writes are admitted from the validated floor up to a per-backend cap instead of exact release equality, so an ordinary CLI update no longer disables writes. Ranges are floor inclusive and cap exclusive: Pi `>=1.5.0 <2.0.0`, Codex `>=0.167.0 <0.170.0`, Claude Code `>=2.1.319 <3.0.0`, Grok `>=1.0.70 <2.0.0`, Antigravity `>=1.4.12 <2.0.0`.
 - A build above the cap can be admitted on purpose with `PI_JOBS_UNTESTED_WRITE=1`. The job result then carries a warning naming that build, so the exception stays visible in the record.
+- `notification` is a discriminated union now, and each variant carries its own reason: `suppressed (read)`, `suppressed (owner_closed)`, `suppressed (owner_gone)`, `disabled (request|no_sink|legacy)`, or `failed: <host message>`. A failure detail sitting on a state that has no failure no longer type-checks. `persistence` names which store write failed instead of latching one bare flag for three of them. Records written by an earlier build are upgraded on read.
+- `RunSpec` access is one union. A research run has no `write` field, so an adapter called directly with a research run that asks to write now fails as `invalid_run_spec`. Previously Pi honored the write while the native CLIs silently downgraded to read-only, and the two gates disagreed.
+- `JobSnapshot.phase` and the per-run view phases are projections of run state, derived by `jobPhase()` in `machine.ts` and written once by `project()` in `runtime.ts`. Five call sites used to assign the job phase by hand and stored the run phase twice, once in the run state and once in the view.
 
 ### Fixed
 
@@ -14,11 +17,15 @@
 - A Pi run reads its result only after `agent_settled` finishes fetching session totals. A run whose child exits during finalization now keeps the warning that says final usage is unavailable, instead of returning a result object that may miss it.
 - Settled jobs with status `timeout` and `interrupted` show `T` and `I`. They used to render the blank placeholder, the same mark as an unknown state.
 - A job recovered from a dead owner records an end time and marks its pointer suppressed. It used to settle with no end time, so it showed no elapsed time, and kept a pending notification nothing could ever send.
-- Tests: 92 automated cases, up from 63 at the start of this unreleased range. Added the write-gate range boundaries and a stub-CLI test covering both refusal paths, report truncation and acknowledgement, dead-owner recovery, and Pi finalization shape.
+- A pointer that failed to queue now records why, taken from the host error and capped at 200 characters. The state used to carry one fixed sentence in a separate field that any reader could set on any state.
+- Tests: 101 automated cases, up from 63 at the start of this unreleased range. Added the write-gate range boundaries and a stub-CLI test covering both refusal paths, report truncation and acknowledgement, dead-owner recovery and record upgrades, `jobPhase` transitions, the run-spec access guard, and the panel filter.
 
 ### Interface
 
 - `/jobs side` toggles a persistent board anchored to the right edge: one row per job with a status mark, short name, and cost, newest first. It opens with `nonCapturing`, so the editor keeps the keyboard, and it omits the `blocked` option, so pi reports no wait on its account. It is read-only; the `/jobs` panel still does the interaction. It draws only on terminals 140 columns or wider.
+- `/worker` and `/advisor` filter on the recorded kind, which means write-capable and read-only. They used to filter on which CLI ran the job, so a Codex workspace job was hidden from `/worker` and shown under `/advisor`, and a Pi plus Codex fan-out appeared under both. An unknown filter string no longer type-checks.
+- `status` with a `jobId` acknowledges the results it returns, the way `wait` does. Reading a report no longer leaves a completion pointer armed.
+- One `unreadResults()` helper backs the board visibility, the acknowledge path, and the notification timer. Those three used to write the same predicate differently.
 - Sidebar rows read without color: `✓` completed, `✗` failed, `~` partial, `-` cancelled, and `R`/`P`/`S`/`F` for running, preparing, stopping, and finalizing.
 - The `/jobs` panel draws a filled card instead of bare lines over the transcript. Rows sit on `customMessageBg`, the selected row on `selectedBg` in bold, and each row keeps a `▸` gutter so selection survives a terminal without color or bold.
 - The list opens compact and `Enter` toggles the report for the selected job. Previously `Enter` closed the panel while the header advertised only `Esc`, and the report always filled the panel.
@@ -31,11 +38,13 @@
 - Live write jobs succeeded on the three builds the exact gate used to refuse: Pi 1.5.2, Codex 0.169.0, and Claude Code 2.1.325. Each wrote one file inside a disposable repository and touched nothing else, verified from the working tree rather than the transcript. Both routes were exercised: the adapter directly, and the `jobs` tool after a host reload.
 - Grok 1.0.77 and Antigravity 1.5.9 were updated and then wrote through the `jobs` tool on 2026-11-16, one verified file each. Under the old exact gate both updates would have disabled writes on the day they landed. The capability probe accepted both new builds, so no restriction flag was renamed or dropped.
 - The Pi finalization read is hardening, not a reproduced fault. `runProtocol` copies the result object before returning it, so a warning written after that copy cannot reach the caller. The new stub-CLI fixture passed in 10 runs with the change reverted, so the suite does not reproduce the microtask race on demand; the ordering hazard is read from the source, not demonstrated in CI.
+- The record-format change was read against real history, not only fixtures: 35 records under `~/.pi/agent`, written by the pre-union build, render through the new store. Pointer fields come back as tagged states (`queued`, `suppressed`, `disabled`) with no bare strings left, and every report rendered without throwing.
 
 ### Known limitations
 
 - A write root given through a symlink is refused by the CLI sandbox. Claude Code denied `Write` under `/tmp/...` and accepted the same job under `/private/tmp/...`. Pass the canonical path.
 - The sidebar covers the right columns of the transcript and editor; pi overlays cannot reflow the text behind them. Hide it with `/jobs side` when the covered text matters.
+- The record format moved forward, not backward. An older build reading a record written by this one still reads it, and shows the pointer state without its reason.
 
 ## 0.1.0 - 2026-11-15
 

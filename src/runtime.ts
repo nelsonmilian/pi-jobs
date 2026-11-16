@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
-import { aggregate, statusOf, stopOutcome, transition } from "./machine.ts";
+import { aggregate, jobPhase, statusOf, transition } from "./machine.ts";
 import {
   acquireLease,
   birthIdentity,
@@ -11,6 +11,7 @@ import {
 import type { Observation } from "./workspace.ts";
 import { JobStore, validId } from "./store.ts";
 import { normalizeRequest } from "./backends.ts";
+import { unreadResults } from "./presentation.ts";
 import type {
   Backend,
   CliAdapter,
@@ -21,6 +22,7 @@ import type {
   ResultRecord,
   RunEvent,
   RunResult,
+  RunSpec,
   StopReason,
 } from "./types.ts";
 
@@ -137,7 +139,10 @@ export class JobRuntime {
       runs: {},
       roots: [],
       readResultIds: [],
-      notification: request.notify === "none" ? "disabled" : "pending",
+      notification:
+        request.notify === "none"
+          ? { state: "disabled", reason: "request" }
+          : { state: "pending" },
       persistence: "ok",
       notes: request.notes ?? [],
       ...this.store.paths(normalized.kind, id),
@@ -199,17 +204,31 @@ export class JobRuntime {
       job?.listeners.delete(listener);
     };
   }
+  /**
+   * Project run states onto the view. Runs here and at settlement, so the record
+   * on disk and the live view cannot carry different phases.
+   */
+  private project(job: OwnedJob) {
+    for (const run of job.runs) {
+      const view = (job.view.runs[run.backend] ??= {
+        phase: run.state.phase,
+      });
+      view.phase = run.state.phase;
+    }
+    job.view.phase = jobPhase(job.runs.map((run) => run.state));
+  }
   private publish(job: OwnedJob) {
     if (job.progressTimer) {
       clearTimeout(job.progressTimer);
       job.progressTimer = undefined;
     }
+    this.project(job);
     job.view.revision++;
     job.view.status = statusOf(job.view.phase, job.view.outcome);
     try {
       this.store.save(job.view);
     } catch {
-      job.view.persistence = "failed";
+      job.view.persistence = { failed: "meta" };
     }
     for (const listener of [...job.listeners]) {
       try {
@@ -228,7 +247,7 @@ export class JobRuntime {
     try {
       this.store.append(job.view, text);
     } catch {
-      job.view.persistence = "failed";
+      job.view.persistence = { failed: "log" };
     }
   }
   private stopRun(job: OwnedJob, run: Run, reason: StopReason) {
@@ -240,12 +259,9 @@ export class JobRuntime {
     if (next === run.state) return;
     run.state = next;
     run.stopReason = reason;
-    job.view.runs[run.backend].phase = next.phase;
     run.controller.abort(reason);
     if (job.runs.every((other) => other.controller.signal.aborted))
       job.preparation.abort(reason);
-    if (job.view.phase !== "finalizing" && job.view.phase !== "settled")
-      job.view.phase = "stopping";
     this.publish(job);
   }
   stop(id: string, reason: StopReason = "user"): JobSnapshot {
@@ -306,12 +322,10 @@ export class JobRuntime {
     ];
     if (
       job.view.phase === "settled" &&
-      job.view.notification === "pending" &&
-      job.view.results.every((result) =>
-        job.view.readResultIds.includes(result.id),
-      )
+      job.view.notification.state === "pending" &&
+      !unreadResults(job.view).length
     )
-      job.view.notification = "suppressed";
+      job.view.notification = { state: "suppressed", reason: "read" };
     this.publish(job);
   }
   private event(job: OwnedJob, run: Run, event: RunEvent) {
@@ -322,9 +336,6 @@ export class JobRuntime {
         outcome: event.outcome,
       });
       clearTimeout(run.timer);
-      job.view.runs[run.backend].phase = run.state.phase;
-      if (job.runs.every((other) => other.state.phase === "finalizing"))
-        job.view.phase = "finalizing";
       this.publish(job);
       return;
     }
@@ -420,24 +431,26 @@ export class JobRuntime {
           if (setupError) throw setupError;
           run.controller.signal.throwIfAborted();
           run.state = transition(run.state, { type: "start", now: Date.now() });
-          job.view.runs[run.backend].phase = "running";
-          if (job.view.phase === "preparing") job.view.phase = "running";
           this.publish(job);
-          result = await this.options.adapters[run.backend]!.run(
-            {
-              runId: `${job.view.id}-${run.backend}`,
-              backend: run.backend,
-              mode: job.request.mode,
-              readRoots: before.map((root) => root.dir),
-              writeRoots: lease?.roots ?? [],
-              cwd: job.view.cwd,
-              prompt: this.prompt(job, run.backend),
-              model: choice(job.request.model, run.backend),
-              effort: choice(job.request.reasoning, run.backend),
-              write: !!job.request.write,
-              timeoutMs: run.timeoutMs,
-            },
-            {
+          const spec: RunSpec = {
+            runId: `${job.view.id}-${run.backend}`,
+            backend: run.backend,
+            cwd: job.view.cwd,
+            prompt: this.prompt(job, run.backend),
+            model: choice(job.request.model, run.backend),
+            effort: choice(job.request.reasoning, run.backend),
+            timeoutMs: run.timeoutMs,
+            // Access is one field, so a research run cannot reach edit tools.
+            ...(job.view.mode === "workspace"
+              ? {
+                  mode: "workspace" as const,
+                  write: job.view.writable,
+                  readRoots: before.map((root) => root.dir),
+                  writeRoots: lease?.roots ?? [],
+                }
+              : { mode: "research" as const }),
+          };
+          result = await this.options.adapters[run.backend]!.run(spec, {
               signal: run.controller.signal,
               emit: (event) => this.event(job, run, event),
               beforeSpawn: lease ? () => lease!.beginLaunch() : undefined,
@@ -481,7 +494,6 @@ export class JobRuntime {
         job.view.results.push(record);
         job.view.runs[run.backend] = {
           ...job.view.runs[run.backend],
-          phase: "finalizing",
           usage: result.usage,
         };
         this.log(
@@ -491,7 +503,7 @@ export class JobRuntime {
         this.publish(job);
       }),
     );
-    job.view.phase = "finalizing";
+    // Phase comes from the run states, which are all finalizing at this point.
     this.publish(job);
     const finalController = new AbortController();
     const finalTimer = setTimeout(() => finalController.abort(), 5000);
@@ -536,64 +548,64 @@ export class JobRuntime {
       );
     }
     const outcome = aggregate(job.view.results.map((result) => result.outcome));
-    for (const run of job.runs) job.view.runs[run.backend].phase = "settled";
-    const finalView = {
-      ...job.view,
-      phase: "settled" as const,
-      status: statusOf("settled", outcome),
-      outcome,
-      finishedAt: Date.now(),
-    };
-    try {
-      this.store.report(finalView);
-    } catch {
-      finalView.persistence = "failed";
-      finalView.notes.push(
-        "Result persistence failed; this in-memory report may be lost when the session exits.",
-      );
-    }
-    job.view = finalView;
-    for (const run of job.runs) {
+    const finishedAt = Date.now();
+    for (const run of job.runs)
       run.state = transition(run.state, {
         type: "settle",
         outcome: job.view.results.find(
           (result) => result.provider === run.backend,
         )!.outcome,
         reportId: job.view.id,
-        now: job.view.finishedAt!,
+        now: finishedAt,
       });
-      job.view.runs[run.backend].phase = "settled";
+    // Project before the record is committed, so the report written to disk carries
+    // the same phases as the live view.
+    this.project(job);
+    const finalView = {
+      ...job.view,
+      status: statusOf("settled", outcome),
+      outcome,
+      finishedAt,
+    };
+    try {
+      this.store.report(finalView);
+    } catch {
+      finalView.persistence = { failed: "report" };
+      finalView.notes.push(
+        "Result persistence failed; this in-memory report may be lost when the session exits.",
+      );
     }
+    job.view = finalView;
     this.publish(job);
     this.scheduleNotification(job);
   }
   private scheduleNotification(job: OwnedJob) {
-    if (this.closed || job.view.notification !== "pending") return;
+    if (this.closed || job.view.notification.state !== "pending") return;
     job.notificationTimer = setTimeout(async () => {
-      if (this.closed || job.view.notification !== "pending") return;
-      if (
-        job.view.results.every((result) =>
-          job.view.readResultIds.includes(result.id),
-        )
-      ) {
-        job.view.notification = "suppressed";
+      if (this.closed || job.view.notification.state !== "pending") return;
+      if (!unreadResults(job.view).length) {
+        job.view.notification = { state: "suppressed", reason: "read" };
         this.publish(job);
         return;
       }
       if (!this.options.notify) {
-        job.view.notification = "disabled";
+        job.view.notification = { state: "disabled", reason: "no_sink" };
         this.publish(job);
         return;
       }
-      job.view.notification = "sending";
+      job.view.notification = { state: "sending" };
       this.publish(job);
       try {
         await this.options.notify(clone(job.view));
-        job.view.notification = "queued";
-      } catch {
-        job.view.notification = "failed";
-        job.view.notificationError =
-          "Completion pointer could not be queued. Read the result with wait.";
+        job.view.notification = { state: "queued" };
+      } catch (error) {
+        job.view.notification = {
+          state: "failed",
+          error:
+            error instanceof Error && error.message
+              ? `Completion pointer could not be queued: ${error.message.slice(0, 200)}`
+              : "Completion pointer could not be queued. Read the result with wait.",
+        };
       }
       this.publish(job);
     }, 50);
@@ -604,9 +616,8 @@ export class JobRuntime {
     for (const job of this.jobs.values()) {
       if (job.notificationTimer) clearTimeout(job.notificationTimer);
       if (job.progressTimer) clearTimeout(job.progressTimer);
-      if (job.view.notification === "pending") {
-        job.view.notification = "suppressed";
-        job.view.notificationError = "Owner session closed.";
+      if (job.view.notification.state === "pending") {
+        job.view.notification = { state: "suppressed", reason: "owner_closed" };
         this.publish(job);
       }
       if (job.view.phase !== "settled") this.stop(job.view.id, "shutdown");

@@ -112,7 +112,7 @@ Pi identifies an npm package by name, a git package by repository URL without th
 
 ## Use
 
-`/jobs` opens the inspection panel. `/worker` and `/advisor` are Pi and native filters of that panel; the `jobs` tool replaces the separate `worker` and `advisor` tools. The panel draws a filled card over the transcript: `j`/`k` move, `Enter` shows or hides the selected report, `w`/`a`/`b` filter by kind, `s` toggles session scope, and `Esc` closes. Rows are colored by outcome and the selected row keeps a `▸` gutter, so selection survives a monochrome terminal. The running clock belongs to the live board above the editor; a saved report prints elapsed time only once a run settles.
+`/jobs` opens the inspection panel. `/worker` lists write-capable jobs and `/advisor` lists read-only ones, following the recorded `kind`, so a Codex workspace job appears under `/worker`; the `jobs` tool replaces the separate `worker` and `advisor` tools. The panel draws a filled card over the transcript: `j`/`k` move, `Enter` shows or hides the selected report, `w`/`a`/`b` filter by kind, `s` toggles session scope, and `Esc` closes. Reading a report with `status` counts as read the same way `wait` does, so a job whose results were all shown sends no completion pointer. A report cut at `maxChars` names the result ids it dropped, and unread results come first on the next read. Rows are colored by outcome and the selected row keeps a `▸` gutter, so selection survives a monochrome terminal. The running clock belongs to the live board above the editor; a saved report prints elapsed time only once a run settles.
 
 `/jobs side` toggles a persistent board pinned to the right edge: status mark, short name, and cost per job, newest first. It never takes the keyboard and never reports a wait, so you keep typing. It is read-only; interaction stays in `/jobs`. Pi overlays cover text instead of reflowing it, so the board hides the rightmost columns of whatever is behind it. It draws itself only on terminals at least 140 columns wide, and the same command hides it again.
 
@@ -191,7 +191,7 @@ Native sandbox details: [Codex](https://learn.chatgpt.com/docs/security), [Grok]
 
 Pi writers use tool restrictions and workspace leases, not an OS sandbox for bash. Leases coordinate participating jobs; external editors remain possible. Cleanup covers owned process groups, not descendants that deliberately escape them. Interrupted writer launches and unconfirmed cleanup leave leases quarantined for inspection.
 
-History is stored under Pi's configured agent directory (`getAgentDir()`, normally `~/.pi/agent`), in `workers/`, `advisors/`, and `job-locks/`. Job prompts, answers, logs, file paths and observations can be sensitive. Never commit runtime state or credentials.
+History is stored under Pi's configured agent directory (`getAgentDir()`, normally `~/.pi/agent`), in `workers/`, `advisors/`, and `job-locks/`. Job prompts, answers, logs, file paths and observations can be sensitive. Never commit runtime state or credentials. Records written by an earlier build are read forward: the pointer and persistence fields are upgraded on read. An older build reading a record from this build still reads it, and shows the pointer state without its reason.
 
 Native editing smoke checks use disposable repositories and verify actual files and cleanup. Claude has an account authentication failure; its native settings/protocol contracts pass, but successful live editing remains unverified on that account. Linux native-CLI integration remains unverified.
 

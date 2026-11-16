@@ -315,7 +315,10 @@ test("notification receipts are independent of queuing and failed sends", async 
   );
   await pause(100);
   assert.equal(sent, 0);
-  assert.equal(runtime.snapshot(job.id).notification, "suppressed");
+  assert.deepEqual(runtime.snapshot(job.id).notification, {
+    state: "suppressed",
+    reason: "read",
+  });
 });
 
 test("native finish wins a later stop while its process is still closing", async (t) => {
@@ -441,7 +444,7 @@ test("read receipts after a queued pointer never turn queuing into read state", 
     job.id,
     done.results.map((x) => x.id),
   );
-  assert.equal(runtime.snapshot(job.id).notification, "queued");
+  assert.deepEqual(runtime.snapshot(job.id).notification, { state: "queued" });
   assert.equal(sends, 1);
 });
 
@@ -471,7 +474,10 @@ test("host delivery rejection is visible and is not retried", async (t) => {
   const job = runtime.submit({ kind: "worker", task: "test", cwd: root });
   await runtime.wait(job.id, 1000);
   await pause(120);
-  assert.equal(runtime.snapshot(job.id).notification, "failed");
+  assert.deepEqual(runtime.snapshot(job.id).notification, {
+    state: "failed",
+    error: "Completion pointer could not be queued: host rejected",
+  });
   assert.equal(sends, 1);
 });
 
@@ -553,7 +559,7 @@ test("a failed report write still resolves waiters and foreign control is reject
   });
   const done = await runtime.wait(job.id, 1000);
   assert.equal(done.phase, "settled");
-  assert.equal(done.persistence, "failed");
+  assert.deepEqual(done.persistence, { failed: "report" });
   const foreign = new JobRuntime({ root, sessionId: "foreign", adapters: {} });
   assert.equal(foreign.snapshot(job.id).phase, "settled");
   assert.throws(() => foreign.stop(job.id), /not_owned/);

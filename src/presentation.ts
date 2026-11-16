@@ -1,4 +1,4 @@
-import type { JobSnapshot } from "./types.ts";
+import type { JobSnapshot, NotificationState, ResultRecord } from "./types.ts";
 /**
  * Strip terminal control sequences from CLI text before displaying it in the host TUI.
  * Tabs become spaces so panel width math holds; newlines survive because callers split
@@ -9,6 +9,18 @@ export const plain = (text: string) =>
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
     .replace(/\t/g, "  ")
     .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
+
+/** How the pointer was handled, in one line for a report or a row. */
+export const describeNotification = (state: NotificationState): string =>
+  !state || !state.state
+    ? "unknown"
+    : state.state === "suppressed"
+      ? `suppressed (${state.reason})`
+      : state.state === "disabled"
+        ? `disabled (${state.reason})`
+        : state.state === "failed"
+          ? `failed: ${state.error}`
+          : state.state;
 
 /** Cost text shared by the list row and the sidebar row. */
 const costText = (job: JobSnapshot): string => {
@@ -35,7 +47,7 @@ export function row(
     final || options.live
       ? ` · ${Math.max(0, Math.round(((job.finishedAt ?? Date.now()) - job.startedAt) / 1000))}s`
       : "";
-  return `${job.id} · ${(job.backends ?? job.providers ?? []).join("+")} · ${job.phase === "settled" ? job.status : job.phase}${elapsed}${cost}${job.notification === "failed" ? " · pointer failed" : ""}`;
+  return `${job.id} · ${(job.backends ?? job.providers ?? []).join("+")} · ${job.phase === "settled" ? job.status : job.phase}${elapsed}${cost}${job.notification?.state === "failed" ? " · pointer failed" : ""}`;
 }
 
 export const summary = (
@@ -127,7 +139,7 @@ export function sidebarLines(
  */
 export function panelLines(
   jobs: JobSnapshot[],
-  view: { index: number; showReport: boolean; filter: string; all: boolean },
+  view: { index: number; showReport: boolean; filter: PanelFilter; all: boolean },
 ): PanelLine[] {
   const index = Math.max(0, Math.min(view.index, jobs.length - 1));
   const offset = Math.max(0, index - 4);
@@ -165,6 +177,19 @@ export function panelLines(
   ];
 }
 
+/** Panel and board filter. `worker` and `advisor` mean write-capable and read-only, which is what `kind` records. */
+export type PanelFilter = "all" | "worker" | "advisor";
+
+/** One definition of which list a job belongs to, so the record and the UI cannot disagree. */
+export const matchesFilter = (
+  job: JobSnapshot,
+  filter: PanelFilter,
+): boolean => filter === "all" || job.kind === filter;
+
+/** Results this session has never been shown whole. */
+export const unreadResults = (job: JobSnapshot): ResultRecord[] =>
+  job.results.filter((result) => !job.readResultIds.includes(result.id));
+
 export function report(
   job: JobSnapshot,
   maxChars = 12000,
@@ -175,12 +200,9 @@ export function report(
   // A caller that reads a report is reading on behalf of the pointer, so unread
   // results come first. Otherwise one oversized early result would be re-shown
   // on every call and a later backend would never be acknowledged.
+  const unread = unreadResults(job);
   const ordered = options.unreadFirst
-    ? [...job.results].sort(
-        (a, b) =>
-          Number(job.readResultIds.includes(a.id)) -
-          Number(job.readResultIds.includes(b.id)),
-      )
+    ? [...unread, ...job.results.filter((result) => !unread.includes(result))]
     : job.results;
   const hidden: string[] = [];
   let showedSlice = false;
@@ -213,20 +235,19 @@ export function report(
   for (const root of job.roots)
     text += `\nWORKSPACE ${root.dir}: ${root.changed.length} changed, ${root.removed.length} removed${root.complete ? "" : " (observation incomplete)"}\n${[...root.changed, ...root.removed.map((path) => "- " + path)].slice(0, 40).join("\n")}\n${root.attribution}\n`;
   if (job.notes.length) text += "\n" + job.notes.join("\n");
-  text += `\nnotification: ${job.notification}${job.notificationError ? " · " + job.notificationError : ""}`;
-  if (job.persistence === "failed")
-    text +=
-      "\nPersistence failed; retain this report before closing the session.";
+  text += `\nnotification: ${describeNotification(job.notification)}`;
+  // Reports are rendered from records on disk, so a field an older build never
+  // written must not turn a receipt into a crash.
+  if (job.persistence && job.persistence !== "ok")
+    text += `\nPersistence failed (${job.persistence.failed}); retain this report before closing the session.`;
   text += `\nlog: ${job.logPath}\nResults are claims; verify changes and evidence before relying on them.`;
   return {
     text,
     returnedIds,
     truncated: hidden.length > 0,
     // Results nobody has read once this render is accounted for.
-    unread: job.results.filter(
-      (result) =>
-        !job.readResultIds.includes(result.id) &&
-        !returnedIds.includes(result.id),
+    unread: unreadResults(job).filter(
+      (result) => !returnedIds.includes(result.id),
     ).length,
   };
 }

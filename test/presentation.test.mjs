@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   glyph,
+  matchesFilter,
   panelLines,
   plain,
   report,
@@ -29,7 +30,9 @@ const job = (over = {}) => ({
       usage: { costUsd: 0.25 },
     },
   ],
-  notification: "none",
+  notification: { state: "pending" },
+  persistence: "ok",
+  kind: "worker",
   task: "Fix the panel\nsecond line stays out",
   runs: {},
   roots: [],
@@ -251,6 +254,35 @@ test("unread results print first for a reader, and provider order for the board"
     board.text.indexOf("already read") < board.text.indexOf("never read"),
     "the panel keeps provider order",
   );
+});
+
+test("the filter follows what a job may touch, not which CLI ran it", () => {
+  const nativeWorker = done({
+    kind: "worker",
+    backends: ["codex"],
+    providers: ["codex"],
+  });
+  const nativeAdvisor = done({
+    kind: "advisor",
+    backends: ["codex"],
+    providers: ["codex"],
+  });
+  const fanout = done({
+    kind: "worker",
+    backends: ["pi", "codex"],
+    providers: ["pi", "codex"],
+  });
+  assert.ok(matchesFilter(nativeWorker, "worker"), "a codex workspace job works");
+  assert.ok(!matchesFilter(nativeWorker, "advisor"));
+  assert.ok(matchesFilter(nativeAdvisor, "advisor"), "a read-only review advises");
+  assert.ok(!matchesFilter(nativeAdvisor, "worker"));
+  assert.ok(matchesFilter(fanout, "worker"));
+  assert.ok(
+    !matchesFilter(fanout, "advisor"),
+    "one job appears under exactly one filter",
+  );
+  for (const each of [nativeWorker, nativeAdvisor, fanout])
+    assert.ok(matchesFilter(each, "all"));
 });
 
 test("a single oversized result keeps the whole budget for its preview", () => {

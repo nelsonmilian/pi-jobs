@@ -14,13 +14,16 @@ import { createAdapters } from "./adapters.ts";
 import { backendCatalog, resolveBackends } from "./backends.ts";
 import type { BackendDescription } from "./backends.ts";
 import {
+  matchesFilter,
   panelLines,
   plain,
   report,
   sidebarLines,
   statusColor,
   summary,
+  unreadResults,
 } from "./presentation.ts";
+import type { PanelFilter } from "./presentation.ts";
 import type { JobSnapshot } from "./types.ts";
 
 const Selection = Type.Union([
@@ -148,10 +151,8 @@ export default function registerJobs(pi: ExtensionAPI) {
         (job) =>
           job.sessionId === sessionId &&
           (job.phase !== "settled" ||
-            job.results.some(
-              (result) => !job.readResultIds.includes(result.id),
-            ) ||
-            job.notification === "failed"),
+            unreadResults(job).length > 0 ||
+            job.notification.state === "failed"),
       );
     const limit = context.ui.getToolsExpanded() ? 10 : 4;
     context.ui.setWidget(
@@ -280,10 +281,11 @@ export default function registerJobs(pi: ExtensionAPI) {
                 .join("\n") || "No jobs.",
             );
           const job = owner.snapshot(jobId);
-          return toolResult(
-            report(job, params.maxChars, { unreadFirst: true }).text,
-            job,
-          );
+          const seen = report(job, params.maxChars, { unreadFirst: true });
+          // The text was just handed over, so it counts as read the same way `wait`
+          // counts it. Otherwise a status read still earns a completion pointer.
+          if (owner.owns(job.id)) owner.acknowledge(job.id, seen.returnedIds);
+          return toolResult(seen.text, job);
         }
         if (!jobId) throw Error(`${action} requires jobId.`);
         const current = owner.snapshot(jobId);
@@ -356,7 +358,7 @@ export default function registerJobs(pi: ExtensionAPI) {
   const panel = async (
     args: string,
     ctx: ExtensionContext,
-    initialFilter = "all",
+    initialFilter: PanelFilter = "all",
   ) => {
     await stopping;
     const owner = ensure(ctx);
@@ -371,10 +373,7 @@ export default function registerJobs(pi: ExtensionAPI) {
         .list()
         .filter(
           (job) =>
-            (filter === "all" ||
-              (filter === "worker"
-                ? job.backends.includes("pi")
-                : job.backends.some((backend) => backend !== "pi"))) &&
+            matchesFilter(job, filter) &&
             (all ||
               job.sessionId === sessionId ||
               job.phase !== "settled" ||
@@ -550,7 +549,7 @@ export default function registerJobs(pi: ExtensionAPI) {
       },
     });
   };
-  for (const name of ["jobs", "worker", "advisor"])
+  for (const name of ["jobs", "worker", "advisor"] as const)
     pi.registerCommand(name, {
       description: "Inspect background jobs and saved results.",
       handler: (args, ctx: ExtensionCommandContext) =>

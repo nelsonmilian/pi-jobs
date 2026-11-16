@@ -37,6 +37,7 @@ const spec = {
   backend: "claude",
   cwd: tmpdir(),
   prompt: "unused by the probe",
+  mode: "workspace",
   write: true,
   timeoutMs: 5000,
 };

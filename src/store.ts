@@ -17,7 +17,11 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { pidAlive } from "./process.ts";
 import { birthIdentity } from "./workspace.ts";
-import type { JobSnapshot } from "./types.ts";
+import type {
+  JobSnapshot,
+  NotificationState,
+  Persistence,
+} from "./types.ts";
 
 export function validId(value: string): string {
   const id = value.trim().replace(/^["'`]+|["'`]+$/g, "");
@@ -25,6 +29,52 @@ export function validId(value: string): string {
     throw Error("Invalid job id.");
   return id;
 }
+/**
+ * Records written before these fields carried their reason stored them as bare
+ * strings. Read them forward instead of refusing them.
+ */
+export function upgradeNotification(
+  value: unknown,
+  error?: unknown,
+): NotificationState {
+  if (value && typeof value === "object" && "state" in value)
+    return value as NotificationState;
+  switch (value) {
+    case "failed":
+      return {
+        state: "failed",
+        error:
+          typeof error === "string" && error
+            ? error
+            : "Completion pointer could not be queued.",
+      };
+    case "disabled":
+      return { state: "disabled", reason: "legacy" };
+    case "queued":
+      return { state: "queued" };
+    case "suppressed":
+      return { state: "suppressed", reason: "read" };
+    case "sending":
+      return { state: "sending" };
+    default:
+      return { state: "pending" };
+  }
+}
+export function upgradePersistence(value: unknown): Persistence {
+  if (value === "ok" || (value && typeof value === "object" && "failed" in value))
+    return value as Persistence;
+  return value === "failed" ? { failed: "unknown" } : "ok";
+}
+/** Bring an old record's access and pointer fields up to the current types. */
+const upgradeFields = (record: any) => {
+  record.notification = upgradeNotification(
+    record.notification,
+    record.notificationError,
+  );
+  delete record.notificationError;
+  record.persistence = upgradePersistence(record.persistence);
+  return record;
+};
 export function atomicJson(path: string, value: unknown) {
   const temp = `${path}.${randomUUID()}.tmp`;
   try {
@@ -75,6 +125,8 @@ export class JobStore {
         );
         if (meta.id !== id) continue;
         if (meta.schemaVersion === 2) {
+          // Normalize before the recovery checks read these fields.
+          upgradeFields(meta);
           meta.backends ??= meta.providers ?? (kind === "worker" ? ["pi"] : []);
           if (meta.phase !== "settled") {
             try {
@@ -87,11 +139,11 @@ export class JobStore {
                 report.epoch === meta.epoch &&
                 report.phase === "settled"
               )
-                return {
+                return upgradeFields({
                   ...report,
                   backends:
                     report.backends ?? report.providers ?? meta.backends,
-                };
+                });
             } catch {
               /* No committed final report yet. */
             }
@@ -110,10 +162,13 @@ export class JobStore {
             // still pending can never fire now that its owner is gone.
             meta.finishedAt ??= meta.startedAt ?? Date.now();
             if (
-              meta.notification === "pending" ||
-              meta.notification === "sending"
+              meta.notification.state === "pending" ||
+              meta.notification.state === "sending"
             )
-              meta.notification = "suppressed";
+              meta.notification = {
+                state: "suppressed",
+                reason: "owner_gone",
+              };
             meta.notes = [
               ...(meta.notes ?? []),
               "Owner process is gone. This is a read-only recovery view; no processes were signalled.",
@@ -123,7 +178,7 @@ export class JobStore {
               ...(meta.notes ?? []),
               "Ownership unknown: process birth identity could not be verified.",
             ];
-          return meta;
+          return upgradeFields(meta);
         }
         // Legacy records remain read-only. Do not infer success from log prose.
         return {
@@ -138,7 +193,8 @@ export class JobStore {
           runs: {},
           roots: meta.roots ?? [],
           readResultIds: [],
-          notification: "disabled",
+          notification: { state: "disabled", reason: "legacy" },
+          persistence: upgradePersistence(meta.persistence),
           notes: [
             "Legacy metadata; result and usage fields may be unavailable.",
           ],
