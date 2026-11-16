@@ -1,5 +1,6 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
+import { readFileSync } from "node:fs";
 import type { RunError } from "./types.ts";
 
 export interface ProcessPlan {
@@ -235,3 +236,24 @@ export function supervise(plan: ProcessPlan, receiver: Receiver) {
   };
 }
 export type SupervisedProcess = ReturnType<typeof supervise>;
+
+export function birthIdentity(pid: number): string {
+  try {
+    if (process.platform === "linux") {
+      const s = readFileSync(`/proc/${pid}/stat`, "utf8");
+      return (
+        s
+          .slice(s.lastIndexOf(")") + 1)
+          .trim()
+          .split(/\s+/)[19] ?? ""
+      );
+    }
+    return execFileSync("/bin/ps", ["-p", String(pid), "-o", "lstart="], {
+      encoding: "utf8",
+      timeout: 1000,
+    }).trim();
+  } catch {
+    return "";
+  }
+}
+

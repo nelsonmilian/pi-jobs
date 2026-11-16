@@ -2,13 +2,12 @@ import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { aggregate, jobPhase, statusOf, transition } from "./machine.ts";
 import {
-  acquireLease,
-  birthIdentity,
-  canonicalRoot,
   compareObservations,
   observe,
 } from "./workspace.ts";
 import type { Observation } from "./workspace.ts";
+import { acquireLease, canonicalRoot } from "./leases.ts";
+import { birthIdentity } from "./process.ts";
 import { JobStore, validId } from "./store.ts";
 import { normalizeRequest } from "./backends.ts";
 import { unreadResults } from "./presentation.ts";

@@ -16,7 +16,7 @@ import {
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { pidAlive } from "./process.ts";
-import { birthIdentity } from "./workspace.ts";
+import { birthIdentity } from "./process.ts";
 import type {
   JobSnapshot,
   NotificationState,

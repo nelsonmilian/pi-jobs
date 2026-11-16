@@ -9,6 +9,9 @@
 - `notification` is a discriminated union now, and each variant carries its own reason: `suppressed (read)`, `suppressed (owner_closed)`, `suppressed (owner_gone)`, `disabled (request|no_sink|legacy)`, or `failed: <host message>`. A failure detail sitting on a state that has no failure no longer type-checks. `persistence` names which store write failed instead of latching one bare flag for three of them. Records written by an earlier build are upgraded on read.
 - `RunSpec` access is one union. A research run has no `write` field, so an adapter called directly with a research run that asks to write now fails as `invalid_run_spec`. Previously Pi honored the write while the native CLIs silently downgraded to read-only, and the two gates disagreed.
 - `JobSnapshot.phase` and the per-run view phases are projections of run state, derived by `jobPhase()` in `machine.ts` and written once by `project()` in `runtime.ts`. Five call sites used to assign the job phase by hand and stored the run phase twice, once in the run state and once in the view.
+- The CLI layer moved from one 848-line `src/adapters.ts` into `src/adapters/`: `probe.ts` for capability detection, `write-gate.ts` for the validated version range, `prepare.ts` for argv and sandbox settings, `protocol.ts` for the stream-JSON run, `index.ts` for wiring. `src/adapters.ts` remains as the barrel every caller imports, so no import site changed and nothing moved twice.
+- `birthIdentity` moved to `process.ts` beside `pidAlive`, and the lease code to a new `src/leases.ts`. `workspace.ts` re-exports both so its old path still loads, which the lease race test needs because it spawns a subprocess against that file.
+- The one-shot advisor layer is gone: `parseResponse`, `normalizeJobId`, `deriveQuestion`, `DEFAULT_PROVIDERS`, `MIN_SENSIBLE_TIMEOUT`, `validateSelectionFields`, `prepareStart`, `notesBlock` and the unused `providers` list. No module under `src/` imported any of them; `src/advisor-support.mjs` fell from 409 lines to 236, holding only what the adapters call.
 
 ### Fixed
 
@@ -19,7 +22,7 @@
 - A job recovered from a dead owner records an end time and marks its pointer suppressed. It used to settle with no end time, so it showed no elapsed time, and kept a pending notification nothing could ever send.
 - A quarantined write lease no longer keeps a stale `launching` flag, and quarantining a lease that was already released no longer writes the file back into existence. The refusal to reclaim a quarantined lease automatically is unchanged on purpose: cleanup that could not be confirmed means the recorded child set may be incomplete, so an operator clears it by removing `<agentDir>/job-locks/<job-id>.json` once nothing from that job is writing.
 - A pointer that failed to queue now records why, taken from the host error and capped at 200 characters. The state used to carry one fixed sentence in a separate field that any reader could set on any state.
-- Tests: 101 automated cases, up from 63 at the start of this unreleased range. Added the write-gate range boundaries and a stub-CLI test covering both refusal paths, report truncation and acknowledgement, dead-owner recovery and record upgrades, `jobPhase` transitions, the run-spec access guard, and the panel filter.
+- Tests: 97 automated cases. Five went away with the dead advisor layer they existed to cover. Added the write-gate range boundaries and a stub-CLI test covering both refusal paths, report truncation and acknowledgement, dead-owner recovery and record upgrades, `jobPhase` transitions, the run-spec access guard, the panel filter, and lease flag hygiene.
 
 ### Interface
 
