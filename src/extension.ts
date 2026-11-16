@@ -7,12 +7,12 @@ import {
   type ExtensionContext,
   type ExtensionCommandContext,
 } from "@earendil-works/pi-coding-agent";
-import { Text, truncateToWidth } from "@earendil-works/pi-tui";
+import { Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { JobRuntime } from "./runtime.ts";
 import { createAdapters } from "./adapters.ts";
 import { backendCatalog, resolveBackends } from "./backends.ts";
 import type { BackendDescription } from "./backends.ts";
-import { plain, report, summary } from "./presentation.ts";
+import { panelLines, plain, report, statusColor, summary } from "./presentation.ts";
 import type { JobSnapshot } from "./types.ts";
 
 const Selection = Type.Union([
@@ -116,6 +116,10 @@ const toolResult = (
   details: { ...(job ? { job } : {}), ...(backends ? { backends } : {}) },
 });
 
+/** Pad a line to the panel width so its background covers the full row. */
+export const padTo = (text: string, width: number) =>
+  text + " ".repeat(Math.max(0, width - visibleWidth(text)));
+
 /** Sole registration surface. Runtime state is scoped to the host session, never module-global. */
 export default function registerJobs(pi: ExtensionAPI) {
   let runtime: JobRuntime | undefined,
@@ -144,7 +148,7 @@ export default function registerJobs(pi: ExtensionAPI) {
       rows.length
         ? [
             "Background jobs · /jobs",
-            ...rows.slice(0, limit).map((job) => summary(job)),
+            ...rows.slice(0, limit).map((job) => summary(job, { live: true })),
             ...(rows.length > limit ? [`+${rows.length - limit} more`] : []),
           ]
         : undefined,
@@ -261,7 +265,7 @@ export default function registerJobs(pi: ExtensionAPI) {
                     !selected ||
                     job.backends.some((backend) => selected.includes(backend)),
                 )
-                .map(summary)
+                .map((job) => summary(job))
                 .join("\n") || "No jobs.",
             );
           const job = owner.snapshot(jobId);
@@ -346,6 +350,8 @@ export default function registerJobs(pi: ExtensionAPI) {
       all = args.trim() === "all",
       index = 0;
     const selectedId = args.trim();
+    // Opening the panel for one job id asks for that job's report, so it starts open.
+    let showReport = selectedId !== "";
     const rows = () =>
       owner
         .list()
@@ -361,7 +367,7 @@ export default function registerJobs(pi: ExtensionAPI) {
               job.id === selectedId),
         );
     if (!ctx.hasUI) {
-      ctx.ui.notify(rows().map(summary).join("\n") || "No jobs.", "info");
+      ctx.ui.notify(rows().map((job) => summary(job)).join("\n") || "No jobs.", "info");
       return;
     }
     await ctx.ui.custom<void>(
@@ -387,24 +393,27 @@ export default function registerJobs(pi: ExtensionAPI) {
             const jobs = rows();
             index = Math.min(index, Math.max(0, jobs.length - 1));
             const selected = jobs[index];
-            const offset = Math.max(0, index - 4);
-            const lines = [
-              `Jobs · ${filter} · ${all ? "all sessions" : "this session"} · j/k move · w/a/b filter · s scope · esc close`,
-              ...jobs
-                .slice(offset, offset + 8)
-                .map(
-                  (job) =>
-                    `${job.id === selected?.id ? "▸" : " "} ${summary(job)}`,
-                ),
-            ];
-            if (selected) {
-              lines.push("", selected.task.split("\n")[0] ?? "");
-              lines.push(
-                ...report(selected, 4000).text.split("\n").slice(0, 14),
-              );
-            } else lines.push("No jobs.");
-            return lines.map((line) =>
-              truncateToWidth(theme.fg("text", plain(line)), width),
+            return panelLines(jobs, { index, showReport, filter, all }).map(
+              (line) => {
+                const active =
+                  line.kind === "row" && line.job.id === selected?.id;
+                const fg =
+                  line.kind === "header"
+                    ? "muted"
+                    : line.kind === "hint"
+                      ? "dim"
+                      : line.kind === "body"
+                        ? "text"
+                        : statusColor(line.job);
+                return theme.style(
+                  padTo(truncateToWidth(plain(line.text), width, "…"), width),
+                  {
+                    fg,
+                    bg: active ? "selectedBg" : "customMessageBg",
+                    bold: active,
+                  },
+                );
+              },
             );
           },
           handleInput(data: string) {
@@ -412,9 +421,14 @@ export default function registerJobs(pi: ExtensionAPI) {
             if (
               keys.matches(data, "tui.select.cancel") ||
               data === "q" ||
-              data === "\r"
+              data === "\x1b"
             ) {
               close();
+              return;
+            }
+            if (data === "\r" || data === " ") {
+              showReport = !showReport;
+              tui.requestRender();
               return;
             }
             if (keys.matches(data, "tui.select.up") || data === "k")

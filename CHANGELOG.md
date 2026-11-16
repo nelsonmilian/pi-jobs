@@ -12,6 +12,14 @@
 - A CLI that stops advertising a required restriction flag now fails as `unsupported_cli_version` and names the missing flags. That probe error used to be swallowed into `adapter_setup_failed`.
 - Tests: 69 automated cases, up from 63. Added the write-gate range boundaries and a stub-CLI test covering both refusal paths.
 
+### Interface
+
+- The `/jobs` panel draws a filled card instead of bare lines over the transcript. Rows sit on `customMessageBg`, the selected row on `selectedBg` in bold, and each row keeps a `▸` gutter so selection survives a terminal without color or bold.
+- The list opens compact and `Enter` toggles the report for the selected job. Previously `Enter` closed the panel while the header advertised only `Esc`, and the report always filled the panel.
+- Elapsed time prints only once a run settles, so a frozen tool result no longer shows a clock the live board contradicts seconds later. The live board keeps timing running jobs.
+- CLI text containing tabs no longer breaks panel width; tabs become spaces and newlines survive.
+- Tests: 79 automated cases, up from 69. Added panel content, padding, background tokens, and key bindings, driven through the real overlay factory with a stub theme.
+
 ### Validation
 
 - Live write jobs succeeded on the three builds the exact gate used to refuse: Pi 1.5.2, Codex 0.169.0, and Claude Code 2.1.325. Each wrote one file inside a disposable repository and touched nothing else, verified from the working tree rather than the transcript. Both routes were exercised: the adapter directly, and the `jobs` tool after a host reload.

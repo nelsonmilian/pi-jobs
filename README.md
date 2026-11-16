@@ -112,7 +112,7 @@ Pi identifies an npm package by name, a git package by repository URL without th
 
 ## Use
 
-`/jobs` opens the inspection panel. `/worker` and `/advisor` are Pi and native filters of that panel; the `jobs` tool replaces the separate `worker` and `advisor` tools.
+`/jobs` opens the inspection panel. `/worker` and `/advisor` are Pi and native filters of that panel; the `jobs` tool replaces the separate `worker` and `advisor` tools. The panel draws a filled card over the transcript: `j`/`k` move, `Enter` shows or hides the selected report, `w`/`a`/`b` filter by kind, `s` toggles session scope, and `Esc` closes. Rows are colored by outcome and the selected row keeps a `▸` gutter, so selection survives a monochrome terminal. The running clock belongs to the live board above the editor; a saved report prints elapsed time only once a run settles.
 
 Start a read-only project review with Pi:
 

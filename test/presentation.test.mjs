@@ -1,0 +1,136 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  panelLines,
+  plain,
+  row,
+  statusColor,
+  summary,
+} from "../src/presentation.ts";
+
+const job = (over = {}) => ({
+  id: "j-demo-1",
+  backends: ["claude"],
+  providers: ["claude"],
+  phase: "running",
+  status: "running",
+  startedAt: Date.parse("2026-11-16T10:00:00Z"),
+  finishedAt: undefined,
+  results: [
+    {
+      id: "r1",
+      provider: "claude",
+      outcome: "succeeded",
+      text: "finished the task",
+      usage: { costUsd: 0.25 },
+    },
+  ],
+  notification: "none",
+  task: "Fix the panel\nsecond line stays out",
+  runs: {},
+  roots: [],
+  notes: [],
+  ...over,
+});
+const done = (over = {}) => ({
+  ...job(over),
+  phase: "settled",
+  status: over.status ?? "completed",
+  finishedAt: Date.parse("2026-11-16T10:01:30Z"),
+});
+
+test("a running job shows no elapsed time in frozen text", () => {
+  assert.doesNotMatch(row(job()), /· \d+s/);
+  assert.doesNotMatch(summary(job()), /· \d+s/);
+  assert.match(row(job(), { live: true }), /· \d+s/);
+  assert.match(summary(job(), { live: true }), /· \d+s/);
+});
+
+test("a settled job reports its elapsed time", () => {
+  assert.match(row(done()), /· 90s/);
+  assert.match(summary(done()), /^job j-demo-1 ·/);
+});
+
+test("cost prints once and flags providers without a figure", () => {
+  assert.match(row(done()), / \$0\.2500$/);
+  assert.match(
+    row(done({ providers: ["claude", "codex"], backends: ["claude", "codex"] })),
+    / \$0\.2500 \+ unknown/,
+  );
+});
+
+test("row colors follow the outcome", () => {
+  assert.equal(statusColor(job()), "accent");
+  assert.equal(statusColor(done()), "success");
+  assert.equal(statusColor(done({ status: "failed" })), "error");
+  assert.equal(statusColor(done({ status: "partial" })), "warning");
+});
+
+test("plain strips escapes and turns tabs into spaces", () => {
+  assert.equal(plain("\x1b[31mred\x1b[0m"), "red");
+  assert.equal(plain("a\tb"), "a  b");
+  assert.equal(plain("a\r\nb"), "a\nb");
+});
+
+test("the panel opens as a compact list", () => {
+  const lines = panelLines([job()], {
+    index: 0,
+    showReport: false,
+    filter: "all",
+    all: false,
+    });
+  assert.equal(lines[0].kind, "header");
+  assert.match(lines[0].text, /enter report/);
+  assert.deepEqual(
+    lines.map((line) => line.kind),
+    ["header", "row", "hint", "hint"],
+  );
+  assert.equal(lines.at(-1).text, "enter opens the report");
+  assert.match(lines[2].text, /^task: Fix the panel$/);
+  assert.ok(lines[1].text.startsWith("▸ "), "the selected row carries a glyph");
+});
+
+test("the report appears only on request", () => {
+  const lines = panelLines([done()], {
+    index: 0,
+    showReport: true,
+    filter: "all",
+    all: false,
+  });
+  const body = lines.filter((line) => line.kind === "body");
+  assert.ok(body.length > 0, "report lines are present");
+  assert.match(body[0].text, /^job j-demo-1 · claude · completed · 90s/);
+  assert.match(lines.map((line) => line.text).join("\n"), /report · enter hides/);
+});
+
+test("an empty list says so", () => {
+  const lines = panelLines([], {
+    index: 0,
+    showReport: true,
+    filter: "worker",
+    all: true,
+  });
+  assert.match(lines[0].text, /all sessions/);
+  assert.equal(lines.at(-1).text, "No jobs.");
+});
+
+test("a long list windows and counts what is hidden", () => {
+  const many = Array.from({ length: 12 }, (_, i) =>
+    job({ id: `j-n${i}-x`, task: `task ${i}` }),
+  );
+  const lines = panelLines(many, {
+    index: 11,
+    showReport: false,
+    filter: "all",
+    all: false,
+  });
+  const rows = lines.filter((line) => line.kind === "row");
+  assert.equal(rows.length, 5);
+  assert.equal(rows.at(-1).job.id, "j-n11-x");
+  assert.ok(rows.at(-1).text.startsWith("▸ "));
+  assert.ok(rows.at(0).text.startsWith("  "), "unselected rows keep the gutter");
+  assert.ok(
+    lines.some((line) => line.kind === "hint" && line.text === "+7 more"),
+    "hidden rows are counted",
+  );
+});
