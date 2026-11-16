@@ -280,7 +280,10 @@ export default function registerJobs(pi: ExtensionAPI) {
                 .join("\n") || "No jobs.",
             );
           const job = owner.snapshot(jobId);
-          return toolResult(report(job, params.maxChars).text, job);
+          return toolResult(
+            report(job, params.maxChars, { unreadFirst: true }).text,
+            job,
+          );
         }
         if (!jobId) throw Error(`${action} requires jobId.`);
         const current = owner.snapshot(jobId);
@@ -313,7 +316,7 @@ export default function registerJobs(pi: ExtensionAPI) {
             params.waitTimeoutMs ?? 20000,
             signal,
           );
-          const rendered = report(job, params.maxChars);
+          const rendered = report(job, params.maxChars, { unreadFirst: true });
           owner.acknowledge(job.id, rendered.returnedIds);
           return toolResult(rendered.text, job);
         } finally {

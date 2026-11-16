@@ -311,6 +311,9 @@ export async function runProtocol(
   let serial = 0,
     grokBuffer = "";
   let messageOrdinal = 0;
+  // `agent_settled` finalizes without being awaited, because the transport stays open
+  // for the stats reply. Keep the promise so the result is read after it finishes.
+  let settling: Promise<void> | undefined;
   const messageUsage = new Map<number, UsageTotals>();
   const partialUsage = (): UsageTotals => {
     const totals: UsageTotals = {
@@ -465,7 +468,7 @@ export async function runProtocol(
           text: String(record.assistantMessageEvent.delta ?? ""),
         });
       if (record.type === "agent_settled")
-        void piSettled().catch(() => {
+        settling ??= piSettled().catch(() => {
           complete(failed("protocol_error", "Pi finalization failed."));
           proc.finish();
         });
@@ -649,6 +652,9 @@ export async function runProtocol(
     }
     pending.clear();
     await starting;
+    // Reading `terminal` before `piSettled` resolves returns usage without the
+    // session totals, or without the warning that says those totals are missing.
+    if (settling) await settling;
     let result: RunResult =
       terminal ??
       failed(

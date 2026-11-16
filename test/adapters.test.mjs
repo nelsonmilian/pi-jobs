@@ -183,3 +183,32 @@ test("Pi retains completed message totals when stats fail, without counting dupl
   assert.equal(result.usage.costUsd, 0.2);
   assert.equal(result.usage.completeness, "interim");
 });
+
+test("Pi keeps the warning that final usage is unavailable when the child exits at once", async (t) => {
+  // Settling and exiting in the same tick closes the transport, so the stats
+  // request can only fail. The warning that says so is written after the result
+  // object exists, and a reader that runs first returns it without the warning.
+  const script = `const send=x=>console.log(JSON.stringify(x));const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',line=>{const q=JSON.parse(line);if(q.type==='get_state')send({type:'response',id:q.id,command:q.type,success:true,data:{model:{id:'chosen',provider:'test'}}});if(q.type==='prompt'){send({type:'response',id:q.id,command:q.type,success:true,data:{disposition:'started'}});send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:'final'}]}});send({type:'agent_settled'});process.exit(0);}});`;
+  const { result } = await run(t, "pi", script);
+  assert.equal(result.outcome, "succeeded");
+  assert.equal(
+    result.usage.completeness,
+    "interim",
+    "the read waits for finalization to settle the usage field",
+  );
+  assert.ok(
+    (result.warnings ?? []).some((warning) => /usage/i.test(warning)),
+    "the result names the totals that are missing",
+  );
+});
+
+test("Pi session totals win when the stats reply lands after settling", async (t) => {
+  // Locks the intended final shape under a late reply. The transport stays open
+  // here, so this case also passed before the read was moved after finalization.
+  const script = `const send=x=>console.log(JSON.stringify(x));const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',line=>{const q=JSON.parse(line);if(q.type==='get_state')send({type:'response',id:q.id,command:q.type,success:true,data:{model:{id:'chosen',provider:'test'}}});if(q.type==='prompt'){send({type:'response',id:q.id,command:q.type,success:true,data:{disposition:'started'}});send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:'final'}],usage:{input:2,output:3,cost:{total:.1}}}});send({type:'agent_settled'});}if(q.type==='get_session_stats')setTimeout(()=>{send({type:'response',id:q.id,command:q.type,success:true,data:{tokens:{input:4,output:6},cost:.2}});process.exit(0);},60);});`;
+  const { result } = await run(t, "pi", script);
+  assert.equal(result.outcome, "succeeded");
+  assert.equal(result.usage.completeness, "final");
+  assert.equal(result.usage.costUsd, 0.2);
+  assert.equal(result.usage.inputTokens, 4);
+});

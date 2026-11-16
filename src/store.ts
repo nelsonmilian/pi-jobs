@@ -106,6 +106,14 @@ export class JobStore {
             meta.phase = "settled";
             meta.status = "interrupted";
             meta.outcome = "interrupted";
+            // A settled record with no end time hides its elapsed time, and a pointer
+            // still pending can never fire now that its owner is gone.
+            meta.finishedAt ??= meta.startedAt ?? Date.now();
+            if (
+              meta.notification === "pending" ||
+              meta.notification === "sending"
+            )
+              meta.notification = "suppressed";
             meta.notes = [
               ...(meta.notes ?? []),
               "Owner process is gone. This is a read-only recovery view; no processes were signalled.",

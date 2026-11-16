@@ -10,7 +10,11 @@
 ### Fixed
 
 - A CLI that stops advertising a required restriction flag now fails as `unsupported_cli_version` and names the missing flags. That probe error used to be swallowed into `adapter_setup_failed`.
-- Tests: 69 automated cases, up from 63. Added the write-gate range boundaries and a stub-CLI test covering both refusal paths.
+- A report cut at `maxChars` no longer stops at the first oversized result. The budget is filled with whatever else fits, the receipt names the result ids that were dropped, and a reader sees unread results before ones it already saw. Previously one long result starved every later one, and a single oversized result acknowledged nothing, so a job stayed unread and re-notifyed forever.
+- A Pi run reads its result only after `agent_settled` finishes fetching session totals. A run whose child exits during finalization now keeps the warning that says final usage is unavailable, instead of returning a result object that may miss it.
+- Settled jobs with status `timeout` and `interrupted` show `T` and `I`. They used to render the blank placeholder, the same mark as an unknown state.
+- A job recovered from a dead owner records an end time and marks its pointer suppressed. It used to settle with no end time, so it showed no elapsed time, and kept a pending notification nothing could ever send.
+- Tests: 92 automated cases, up from 63 at the start of this unreleased range. Added the write-gate range boundaries and a stub-CLI test covering both refusal paths, report truncation and acknowledgement, dead-owner recovery, and Pi finalization shape.
 
 ### Interface
 
@@ -20,12 +24,13 @@
 - The list opens compact and `Enter` toggles the report for the selected job. Previously `Enter` closed the panel while the header advertised only `Esc`, and the report always filled the panel.
 - Elapsed time prints only once a run settles, so a frozen tool result no longer shows a clock the live board contradicts seconds later. The live board keeps timing running jobs.
 - CLI text containing tabs no longer breaks panel width; tabs become spaces and newlines survive.
-- Tests: 83 automated cases, up from 69. Added panel and sidebar content, padding, theme tokens, overlay placement, and key bindings, driven through the real overlay factories with a stub theme.
+- Added tests cover panel and sidebar content, padding, theme tokens, overlay placement, and key bindings, driven through the real overlay factories with a stub theme.
 
 ### Validation
 
 - Live write jobs succeeded on the three builds the exact gate used to refuse: Pi 1.5.2, Codex 0.169.0, and Claude Code 2.1.325. Each wrote one file inside a disposable repository and touched nothing else, verified from the working tree rather than the transcript. Both routes were exercised: the adapter directly, and the `jobs` tool after a host reload.
 - Grok 1.0.77 and Antigravity 1.5.9 were updated and then wrote through the `jobs` tool on 2026-11-16, one verified file each. Under the old exact gate both updates would have disabled writes on the day they landed. The capability probe accepted both new builds, so no restriction flag was renamed or dropped.
+- The Pi finalization read is hardening, not a reproduced fault. `runProtocol` copies the result object before returning it, so a warning written after that copy cannot reach the caller. The new stub-CLI fixture passed in 10 runs with the change reverted, so the suite does not reproduce the microtask race on demand; the ordering hazard is read from the source, not demonstrated in CI.
 
 ### Known limitations
 

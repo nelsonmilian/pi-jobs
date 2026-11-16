@@ -66,6 +66,9 @@ const SETTLED_GLYPH: Record<string, string> = {
   failed: "✗",
   partial: "~",
   cancelled: "-",
+  // statusOf also emits these two, and a blank mark reads like an unknown state.
+  timeout: "T",
+  interrupted: "I",
 };
 const ACTIVE_GLYPH: Record<string, string> = {
   preparing: "P",
@@ -162,22 +165,48 @@ export function panelLines(
   ];
 }
 
-export function report(job: JobSnapshot, maxChars = 12000) {
+export function report(
+  job: JobSnapshot,
+  maxChars = 12000,
+  options: { unreadFirst?: boolean } = {},
+) {
   const returnedIds: string[] = [];
   let text = summary(job) + "\n";
-  for (const result of job.results) {
+  // A caller that reads a report is reading on behalf of the pointer, so unread
+  // results come first. Otherwise one oversized early result would be re-shown
+  // on every call and a later backend would never be acknowledged.
+  const ordered = options.unreadFirst
+    ? [...job.results].sort(
+        (a, b) =>
+          Number(job.readResultIds.includes(a.id)) -
+          Number(job.readResultIds.includes(b.id)),
+      )
+    : job.results;
+  const hidden: string[] = [];
+  let showedSlice = false;
+  for (const result of ordered) {
     const block = `\n[${result.provider}] ${result.outcome}${result.error ? " · " + result.error.code + ": " + result.error.message : ""}\n${plain(result.text)}${result.warnings?.length ? "\n" + result.warnings.join("\n") : ""}\n`;
     const available = Math.max(0, maxChars - text.length);
     if (block.length <= available) {
       text += block;
       returnedIds.push(result.id);
-    } else {
-      text +=
-        block.slice(0, available) +
-        "\n[Truncated. Increase maxChars or read the log.]";
-      break;
+      continue;
     }
+    // Stopping here starved every later result behind one long one, so keep going
+    // and let a smaller result fit the remaining budget. A lone oversized result
+    // still gets the whole report; the split only applies when others are waiting.
+    if (!showedSlice && available > 0) {
+      const waiting = ordered.filter(
+        (other) => other.id !== result.id && !returnedIds.includes(other.id),
+      ).length;
+      const room = waiting ? Math.floor(available / 2) : available;
+      text += block.slice(0, room) + "\n";
+      showedSlice = true;
+    }
+    hidden.push(result.id);
   }
+  if (hidden.length)
+    text += `[Truncated. ${hidden.length} result${hidden.length === 1 ? "" : "s"} not returned: ${hidden.join(", ")}. Raise maxChars, call again, or read the log.]\n`;
   if (!job.results.length)
     for (const [provider, run] of Object.entries(job.runs))
       text += `${provider}: ${run.phase}${run.progress ? " · " + plain(run.progress) : ""}\n`;
@@ -189,5 +218,15 @@ export function report(job: JobSnapshot, maxChars = 12000) {
     text +=
       "\nPersistence failed; retain this report before closing the session.";
   text += `\nlog: ${job.logPath}\nResults are claims; verify changes and evidence before relying on them.`;
-  return { text, returnedIds };
+  return {
+    text,
+    returnedIds,
+    truncated: hidden.length > 0,
+    // Results nobody has read once this render is accounted for.
+    unread: job.results.filter(
+      (result) =>
+        !job.readResultIds.includes(result.id) &&
+        !returnedIds.includes(result.id),
+    ).length,
+  };
 }

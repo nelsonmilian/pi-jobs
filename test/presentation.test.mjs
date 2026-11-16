@@ -4,6 +4,7 @@ import {
   glyph,
   panelLines,
   plain,
+  report,
   row,
   shortId,
   sidebarLines,
@@ -32,6 +33,7 @@ const job = (over = {}) => ({
   task: "Fix the panel\nsecond line stays out",
   runs: {},
   roots: [],
+  readResultIds: [],
   notes: [],
   ...over,
 });
@@ -177,5 +179,131 @@ test("a long list windows and counts what is hidden", () => {
   assert.ok(
     lines.some((line) => line.kind === "hint" && line.text === "+7 more"),
     "hidden rows are counted",
+  );
+});
+
+test("timeout and interrupted jobs keep a settled mark", () => {
+  assert.equal(glyph(done({ status: "timeout" })), "T");
+  assert.equal(glyph(done({ status: "interrupted" })), "I");
+});
+
+test("a truncated report still returns the results that fit", () => {
+  const wide = done({
+    backends: ["claude", "codex"],
+    providers: ["claude", "codex"],
+    results: [
+      {
+        id: "r-big",
+        provider: "claude",
+        outcome: "succeeded",
+        text: "x".repeat(600),
+        usage: {},
+      },
+      {
+        id: "r-small",
+        provider: "codex",
+        outcome: "succeeded",
+        text: "short answer",
+        usage: {},
+      },
+    ],
+  });
+  const rendered = report(wide, 240);
+  assert.deepEqual(
+    rendered.returnedIds,
+    ["r-small"],
+    "a long first result no longer starves the result behind it",
+  );
+  assert.equal(rendered.truncated, true);
+  assert.equal(rendered.unread, 1, "the dropped result stays counted as unread");
+  assert.match(rendered.text, /not returned: r-big/);
+});
+
+test("unread results print first for a reader, and provider order for the board", () => {
+  const seen = done({
+    backends: ["claude", "codex"],
+    providers: ["claude", "codex"],
+    readResultIds: ["r-a"],
+    results: [
+      {
+        id: "r-a",
+        provider: "claude",
+        outcome: "succeeded",
+        text: "already read",
+        usage: {},
+      },
+      {
+        id: "r-b",
+        provider: "codex",
+        outcome: "succeeded",
+        text: "never read",
+        usage: {},
+      },
+    ],
+  });
+  const reader = report(seen, 100000, { unreadFirst: true });
+  assert.ok(
+    reader.text.indexOf("never read") < reader.text.indexOf("already read"),
+    "a second read starts with what nobody has seen",
+  );
+  const board = report(seen, 100000);
+  assert.ok(
+    board.text.indexOf("already read") < board.text.indexOf("never read"),
+    "the panel keeps provider order",
+  );
+});
+
+test("a single oversized result keeps the whole budget for its preview", () => {
+  const lone = done({
+    results: [
+      {
+        id: "r-only",
+        provider: "claude",
+        outcome: "succeeded",
+        text: "z".repeat(5000),
+        usage: {},
+      },
+    ],
+  });
+  const rendered = report(lone, 800);
+  assert.equal(rendered.returnedIds.length, 0, "one huge block cannot be acked");
+  assert.match(rendered.text, /not returned: r-only/);
+  assert.ok(
+    rendered.text.includes("z".repeat(700)),
+    "the preview keeps the remaining budget, not half of it",
+  );
+});
+
+test("a second read reaches the result the first read dropped", () => {
+  const wide = done({
+    backends: ["claude", "codex"],
+    providers: ["claude", "codex"],
+    results: [
+      {
+        id: "r-big",
+        provider: "claude",
+        outcome: "succeeded",
+        text: "y".repeat(600),
+        usage: {},
+      },
+      {
+        id: "r-small",
+        provider: "codex",
+        outcome: "succeeded",
+        text: "short answer",
+        usage: {},
+      },
+    ],
+  });
+  const first = report(wide, 240, { unreadFirst: true });
+  assert.ok(first.returnedIds.length, "the first read acknowledges something");
+  const second = report(
+    { ...wide, readResultIds: first.returnedIds },
+    4000,
+    { unreadFirst: true },
+  );
+  assert.ok(
+    second.returnedIds.includes("r-big"),
+    "widening the budget on a later read returns the dropped result",
   );
 });

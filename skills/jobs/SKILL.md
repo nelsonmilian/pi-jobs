@@ -81,7 +81,7 @@ A Pi model can be `provider/model-id` or a configured virtual model. Native mode
 
 All times are **milliseconds**. `timeoutMs` controls each backend's execution deadline: Pi defaults to 600000, maximum 3600000; native CLIs default to 180000, maximum 300000. `waitTimeoutMs` only limits the caller's wait; supplying it to `start` requests an inline wait. A wait timeout or aborted waiter does not stop execution. Use `jobs {"action":"stop","jobId":"<returned job ID>"}` to cancel.
 
-Use `status` for a snapshot and `log` for diagnostic progress. Log `since`/`next` values are byte offsets. If a report is truncated, increase `maxChars` up to 60000. A `wait` can return an active snapshot or partial results: check `phase` and each backend outcome, then collect again when necessary. Do not resubmit merely because a wait timed out.
+Use `status` for a snapshot and `log` for diagnostic progress. Log `since`/`next` values are byte offsets. If a report is truncated, its receipt names the result ids that were dropped. Raise `maxChars` up to 60000 or call again: the next read shows unread results first. Only results returned whole count as read, so a dropped result still sends its own pointer. A `wait` can return an active snapshot or partial results: check `phase` and each backend outcome, then collect again when necessary. Do not resubmit merely because a wait timed out.
 
 Completed turns are claims, not proof of task completion. Inspect reported changes, actual diffs, and validation before integrating or repeating results. A backend may complete successfully while reporting it could not perform the task. One backend can fail while another succeeds. Unknown usage is not zero.
 
