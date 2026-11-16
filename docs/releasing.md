@@ -2,6 +2,7 @@
 
 - Verify README examples and supported host/CLI versions from a clean install.
 - Run npm ci, npm run check, and npm pack --dry-run; inspect the packed extension and skill with the real Pi loader.
+- Prove resource loading with the installed binary in a throwaway agent directory. Copy `auth.json` and `models.json` into it, run `pi install <path>`, then run `pi --no-session --print` with a prompt asking whether a tool named `jobs` and a skill named exactly `jobs` are visible. Expect `TOOL=yes` and `SKILL_COUNT=1`. Repeat with the settings entry `{ "source": "<path>", "skills": [] }` and expect `SKILL_COUNT=0`.
 - Validate the CLI-native read-only/write policies and cancellation on each claimed platform, including native fallback/approval behavior when sandbox dependencies are missing.
 - Validate live writing for each advertised write profile with a disposable repository; retain account limitations honestly. Pi 1.5.2 child writes and successful Claude live editing still need validation.
 - Review tracked files and history for credentials, runtime data, personal paths, and private task content. Run GitHub secret scanning where available.

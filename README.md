@@ -55,6 +55,13 @@ cp -R pi-jobs ~/.pi/agent/extensions/jobs
 
 Pi discovers `~/.pi/agent/extensions/*/package.json` with a `pi.extensions` field and reloads discovered code with `/reload`. The project scope is `.pi/extensions/`. Delete the directory to remove the extension. This path writes no settings entry, so `pi list` does not show it. The copy carries `.git` and `node_modules` with it; delete them in the copy for a clean tree.
 
+A discovered directory contributes extensions only: Pi does not read `pi.skills` there. Place the skill where Pi scans skills, or the tool loads without its guidance. A symlink keeps the working text live:
+
+```sh
+mkdir -p ~/.pi/agent/skills
+ln -s "$PWD/skills/jobs" ~/.pi/agent/skills/jobs
+```
+
 While developing, a discovered shim can point at a working tree instead of a copy:
 
 ```ts
@@ -63,7 +70,7 @@ import jobs from "/absolute/path/to/pi-jobs/index.ts";
 export default function register(pi) { jobs(pi); }
 ```
 
-`/reload` then loads working-tree changes. Annotated version: import `ExtensionAPI` from `@earendil-works/pi-coding-agent` and type the `pi` parameter. Publish the package, not the shim.
+`/reload` then loads working-tree changes. A bare shim carries no manifest, so it needs the skill link above as well. Annotated version: import `ExtensionAPI` from `@earendil-works/pi-coding-agent` and type the `pi` parameter. Publish the package, not the shim.
 
 ### Verify
 
@@ -75,11 +82,19 @@ export default function register(pi) { jobs(pi); }
 
 ### Load part of the package
 
-The package declares one resource, the extension at `./index.ts`, so there is nothing partial to load: an `extensions` filter either keeps the tool or removes it.
+The manifest declares two resources: the extension at `./index.ts` and the skill root `./skills`. The object form in settings filters either one, so the tool can load without the skill, or the skill without the tool:
 
-The bundled skill is not in that manifest. `index.ts` reports it at runtime through `resources_discover`, so a `skills` filter does not remove it. To make the skill filterable, declare it under `pi.skills` in `package.json` and drop the runtime path.
+```json
+{
+  "packages": [
+    { "source": "git:github.com/nelsonmilian/pi-jobs@v0.1.0", "skills": [] }
+  ]
+}
+```
 
-Filters narrow only what a package declares: omit a property to load all of that resource type, set it to `[]` to load none, and never expect a filter to expose an undeclared resource. `pi config` toggles discovered resources; `pi config --local` starts in project scope.
+Omit a property to load everything the package declares, or set it to `[]` to load none of that type. A filter narrows the manifest; it cannot expose a resource the package does not declare. `pi config` toggles discovered resources; `pi config --local` starts in project scope.
+
+Checked against Pi 1.5.2 with an installed copy: the plain entry advertises the `jobs` skill exactly once, and `skills: []` leaves the `jobs` tool loaded with no advertised skill.
 
 ### Update and remove
 

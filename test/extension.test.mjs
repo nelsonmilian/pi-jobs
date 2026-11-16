@@ -90,7 +90,7 @@ test("installed Pi loader exposes one jobs tool with all execution backends", as
   await assert.doesNotReject(shutdown());
 });
 
-test("jobs bundles a discoverable skill on startup and reload, with guidance only while its tool is active", async (t) => {
+test("the manifest-supplied skill reaches the prompt only while the jobs tool is active", async (t) => {
   const { mkdtemp, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const cwd = await mkdtemp(join(tmpdir(), "pi-jobs-skill-"));
@@ -105,13 +105,16 @@ test("jobs bundles a discoverable skill on startup and reload, with guidance onl
     pathToFileURL(join(core, "system-prompt.js"))
   );
   const entry = join(agent, "index.ts");
+  const skillFile = join(agent, "skills/jobs/SKILL.md");
   const loader = new DefaultResourceLoader({
     cwd,
     agentDir: join(cwd, "agent"),
     settingsManager: SettingsManager.inMemory(),
     noExtensions: true,
     additionalExtensionPaths: [entry],
-    noSkills: true,
+    // The package manifest declares ./skills, and the app layer hands each
+    // resolved skill path to the loader. A settings filter withholds it.
+    additionalSkillPaths: [skillFile],
     noContextFiles: true,
     noPromptTemplates: true,
     noThemes: true,
@@ -119,45 +122,26 @@ test("jobs bundles a discoverable skill on startup and reload, with guidance onl
   for (const reason of ["startup", "reload"]) {
     await loader.reload();
     assert.deepEqual(loader.getExtensions().errors, []);
-    assert.equal(
-      loader.getSkills().skills.length,
-      0,
-      "skill must come from the extension, not global discovery",
-    );
     const extension = loader
       .getExtensions()
       .extensions.find((ext) => ext.tools.has("jobs"));
-    assert.ok(extension);
-    const handlers = extension.handlers.get("resources_discover");
-    assert.ok(handlers?.length, "extension must register bundled resources");
-    for (const handler of handlers) {
-      const resources = await handler(
-        { type: "resources_discover", cwd, reason },
-        {},
-      );
-      loader.extendResources({
-        skillPaths: resources.skillPaths.map((path) => ({
-          path,
-          metadata: {
-            source: entry,
-            scope: "temporary",
-            origin: "top-level",
-            baseDir: join(agent, "skills/jobs"),
-          },
-        })),
-      });
-    }
+    assert.ok(extension, "the extension must register the jobs tool");
+    assert.equal(
+      extension.handlers.has("resources_discover"),
+      false,
+      "the manifest owns the skill, so the extension must not report it again",
+    );
     const { skills, diagnostics } = loader.getSkills();
     assert.deepEqual(diagnostics, []);
-    assert.equal(skills.length, 1);
-    assert.equal(skills[0].name, "jobs");
-    assert.equal(skills[0].filePath, join(agent, "skills/jobs/SKILL.md"));
-    assert.equal(skills[0].disableModelInvocation, false);
+    const bundled = skills.filter((s) => s.filePath === skillFile);
+    assert.equal(bundled.length, 1, `the skill must load once on ${reason}`);
+    assert.equal(bundled[0].name, "jobs");
+    assert.equal(bundled[0].disableModelInvocation, false);
     const definition = extension.tools.get("jobs").definition;
     assert.ok(definition.promptGuidelines?.length);
     const options = {
       cwd,
-      skills,
+      skills: bundled,
       toolGuidelines: { jobs: definition.promptGuidelines },
       toolSnippets: { jobs: definition.promptSnippet },
     };
@@ -166,7 +150,7 @@ test("jobs bundles a discoverable skill on startup and reload, with guidance onl
       selectedTools: ["read", "jobs"],
     });
     assert.ok(
-      active.skills.includes(skills[0].filePath),
+      active.skills.includes(bundled[0].filePath),
       "agent must see the bundled skill path",
     );
     const inactive = buildSystemPromptSections({

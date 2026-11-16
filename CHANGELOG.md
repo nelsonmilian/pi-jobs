@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+
+- Declare the bundled skill in `package.json` under `pi.skills`, and drop the runtime `resources_discover` route from `index.ts`. An installed copy now loads the skill from the manifest, and a settings `skills: []` filter can disable it. The runtime route loaded the skill regardless of that filter.
+- Document that a discovered directory contributes extensions only, and give the skill placement that covers it: link or copy `skills/jobs` into `~/.pi/agent/skills`.
+
 ### Corrected
 
 - State that workspace writes are gated to the exact tested CLI version, by exact equality rather than as a minimum. The 0.1.0 wording read as a range.
@@ -13,6 +18,8 @@
 - Cover the write version gate: accepted, newer, older, and unparseable versions.
 - Cover the POSIX platform guard: `submit` refuses `win32` before a job record exists, and accepts the same request on a POSIX platform.
 - Rename the redaction test to the helper-level behavior it asserts. The adapter call sites stay with the live smoke scripts.
+- Cover package resource resolution for the manifest fields: a git source, a local path source, a `skills: []` filter, and a manifest with no `pi.skills` field.
+- Assert in the extension test that `index.ts` registers no `resources_discover` handler, and that the manifest skill path yields one skill on startup and on reload.
 
 ## 0.1.0 - 2026-11-15
 

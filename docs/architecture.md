@@ -1,6 +1,6 @@
 # Runtime architecture
 
-The package has one entry point, `index.ts`, which registers the jobs skill and calls `src/extension.ts`. Library code remains outside Pi extension discovery so it cannot accidentally register duplicate tools.
+The package has one entry point, `index.ts`, which calls `src/extension.ts`. `package.json` declares the extension and the skill root under the `pi` key, so Pi loads both from the manifest; the extension reports no resources of its own. Library code remains outside Pi extension discovery so it cannot accidentally register duplicate tools.
 
 ```text
 jobs tool → runtime → CLI adapter → process supervisor → native CLI
