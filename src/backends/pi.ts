@@ -7,6 +7,7 @@ import { probeExecutable } from "../adapters/probe.ts";
 import { failed, isRecord, textContent, usage } from "../adapters/shared.ts";
 import {
   acceptsUntestedWrite,
+  builtinWriteGate,
   UNTESTED_WRITE_ENV,
   writeGateMessage,
   writeVersionSupported,
@@ -50,6 +51,7 @@ export const piPolicy: BackendPolicy = {
   tools: "Pi read tools; bash/edit/write only with write:true",
   interface: "RPC",
   model: "provider/model-id or an explicitly configured virtual model",
+  writeGate: builtinWriteGate("pi"),
   validateModel: (value: string) => {
     if (!/^[A-Za-z0-9][A-Za-z0-9._:@/+*-]{0,159}$/.test(value))
       throw Error("Invalid Pi model pattern.");

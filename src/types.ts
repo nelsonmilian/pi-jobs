@@ -147,6 +147,10 @@ export interface BackendTimeouts {
   defaultMs: number;
   maxMs: number;
 }
+export interface BackendWriteGate {
+  supported(version: string): boolean;
+  message(version: string): string;
+}
 export interface BackendPolicy {
   id: Backend;
   label: string;
@@ -163,6 +167,7 @@ export interface BackendPolicy {
   model: string;
   researchPromptHint?: string;
   validateModel?: (value: string) => void;
+  writeGate?: BackendWriteGate;
 }
 export interface BackendDefinition {
   policy: BackendPolicy;

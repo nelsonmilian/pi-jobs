@@ -1,4 +1,4 @@
-import type { Backend, BuiltinBackend } from "../types.ts";
+import type { Backend, BackendWriteGate, BuiltinBackend } from "../types.ts";
 import { number } from "./shared.ts";
 
 /**
@@ -77,3 +77,8 @@ export const writeGateMessage = (backend: Backend, version: string) => {
 
 export const acceptsUntestedWrite = (env: NodeJS.ProcessEnv) =>
   ["1", "true", "yes"].includes((env[UNTESTED_WRITE_ENV] ?? "").toLowerCase());
+
+export const builtinWriteGate = (backend: BuiltinBackend): BackendWriteGate => ({
+  supported: (version: string) => writeVersionSupported(backend, version),
+  message: (version: string) => writeGateMessage(backend, version),
+});

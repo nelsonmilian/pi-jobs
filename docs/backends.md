@@ -84,16 +84,16 @@ A definition contains:
 
 - `policy.id`: lowercase id matching `^[a-z][a-z0-9-]{0,31}$`.
 - `policy.modes` and optional `defaultMode`: supported job modes and default when the caller omits `mode`.
-- `policy.workspaceRead`, `workspaceWrite`, `supportsExtraWriteRoots`: capabilities used by request validation.
+- `policy.workspaceRead`, `workspaceWrite`, `supportsExtraWriteRoots`: capabilities used by request validation. `workspaceWrite: true` requires `policy.writeGate` with `supported(version)` and `message(version)`; modules without a gate are rejected at config load. A custom write gate must keep writes fail-closed until the installed CLI version is validated.
 - `policy.timeouts`: default and maximum execution deadlines.
 - `policy.auth`, `tools`, `interface`, `model`: and optional `aliases`, `researchPromptHint`, `validateModel`: metadata and policy hooks shown by `action:"backends"`.
 - `createAdapter(env)`: returns a `CliAdapter` with `probe()` and `run(spec, context)`. Codes should honor cancellation, workspace permissions, process cleanup, and output redaction. Custom modules are trusted local code and run with the Pi process permissions.
 
-## Reference implementation: Pi
+## Reference implementation
 
-Pi is the first built-in ported to the module contract in `src/backends/pi.ts`. Its adapter uses the shared `runCliProtocol` driver for spawn, stdin, cancellation, cleanup, result metadata, and redaction; the module owns only Pi's probe flags, argv preparation, and RPC protocol events.
+All five built-in backends are now standalone modules under `src/backends/`: `pi`, `codex`, `claude`, `grok`, and `antigravity`. Each module uses the shared `runCliProtocol` driver for spawn, stdin, cancellation, cleanup, result metadata, and redaction; the module owns only its probe flags, argv preparation, write gate, and native protocol events.
 
-Local modules can reuse Pi's policy and adapter through `src/backend-api.ts`:
+Local modules can reuse the module API through `src/backend-api.ts`:
 
 ```ts
 import { piPolicy, createPiAdapter } from "file:///absolute/path/to/pi-jobs/src/backend-api.ts";

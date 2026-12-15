@@ -9,6 +9,7 @@ export type {
   BackendMode,
   BackendPolicy,
   BackendTimeouts,
+  BackendWriteGate,
   CliAdapter,
   Outcome,
   RunContext,
@@ -25,10 +26,52 @@ export {
   probePi,
   runPiProtocol,
 } from "./backends/pi.ts";
-export { probeExecutable } from "./adapters/probe.ts";
-export { runCliProtocol } from "./adapters/driver.ts";
+export {
+  codexDefinition,
+  codexPolicy,
+  createCodexAdapter,
+  prepareCodex,
+  probeCodex,
+  runCodexProtocol,
+} from "./backends/codex.ts";
+export {
+  claudeDefinition,
+  claudePolicy,
+  createClaudeAdapter,
+  prepareClaude,
+  probeClaude,
+  runClaudeProtocol,
+} from "./backends/claude.ts";
+export {
+  grokDefinition,
+  grokPolicy,
+  createGrokAdapter,
+  prepareGrok,
+  probeGrok,
+  runGrokProtocol,
+} from "./backends/grok.ts";
+export {
+  antigravityDefinition,
+  antigravityPolicy,
+  createAntigravityAdapter,
+  prepareAntigravity,
+  probeAntigravity,
+  runAntigravityProtocol,
+} from "./backends/antigravity.ts";
+export {
+  createNativeAdapter,
+  prepareNative,
+  runNativeProtocol,
+} from "./backends/native.ts";
+export type {
+  NativeAdapterOptions,
+  NativePrepareContext,
+  NativePrepareOptions,
+} from "./backends/native.ts";
+export { beginNativeInput, runCliProtocol } from "./adapters/driver.ts";
 export type {
   DriverContext,
   DriverMetadata,
   DriverProtocol,
 } from "./adapters/driver.ts";
+export { probeExecutable } from "./adapters/probe.ts";

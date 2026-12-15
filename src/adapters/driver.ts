@@ -32,6 +32,17 @@ export interface DriverContext {
   setMetadata(metadata: DriverMetadata): void;
 }
 
+export async function beginNativeInput(ctx: DriverContext): Promise<void> {
+  await ctx.proc.write(ctx.prepared.input);
+  ctx.proc.endInput();
+  ctx.emit({
+    type: "configuration",
+    model: ctx.spec.model,
+    effort: ctx.spec.effort,
+    evidence: "requested",
+  });
+}
+
 export interface DriverProtocol {
   /** Native backends finish their transport when a terminal result arrives. */
   closeOnComplete?: boolean;
@@ -129,6 +140,7 @@ export async function runCliProtocol(
       }
       return;
     }
+    if (terminal && protocol.closeOnComplete !== false) return;
     protocol.receive(parsed, driverContext);
   };
   let abort: (() => void) | undefined;

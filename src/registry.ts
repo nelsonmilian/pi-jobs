@@ -1,7 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createBuiltinAdapter } from "./adapters/index.ts";
 import { builtinDefinitions } from "./builtins.ts";
 import {
   BUILTIN_BACKEND_IDS,
@@ -69,6 +68,21 @@ function validateDefinition(value: unknown): BackendDefinition {
     throw Error(`Backend ${policy.id} max timeout is below its default.`);
   if (!isStringArray(policy.aliases ?? []))
     throw Error(`Backend ${policy.id} aliases must be strings.`);
+  let writeGate: BackendPolicy["writeGate"];
+  if (policy.workspaceWrite === true) {
+    if (
+      !isRecord(policy.writeGate) ||
+      typeof policy.writeGate.supported !== "function" ||
+      typeof policy.writeGate.message !== "function"
+    )
+      throw Error(
+        `Backend ${policy.id} needs writeGate for workspaceWrite.`,
+      );
+    writeGate = {
+      supported: policy.writeGate.supported as (version: string) => boolean,
+      message: policy.writeGate.message as (version: string) => string,
+    };
+  }
   return {
     policy: {
       id: policy.id as Backend,
@@ -104,6 +118,7 @@ function validateDefinition(value: unknown): BackendDefinition {
               policy.validateModel as NonNullable<BackendPolicy["validateModel"]>,
           }
         : {}),
+      ...(writeGate ? { writeGate } : {}),
     },
     createAdapter: value.createAdapter as BackendDefinition["createAdapter"],
   };

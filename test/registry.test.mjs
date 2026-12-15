@@ -153,7 +153,11 @@ test("request admission enforces workspace modes, read access and write capabili
       defaultMode: "research",
       workspaceRead: false,
     }),
-    definition("write-record", { workspaceRead: false, workspaceWrite: true }),
+    definition("write-record", {
+      workspaceRead: false,
+      workspaceWrite: true,
+      writeGate: { supported: () => false, message: () => "test" },
+    }),
   ]);
   assert.throws(
     () =>
@@ -272,4 +276,19 @@ test("timeout overrides above the tool maximum are rejected", async (t) => {
   const registry = await loadBackendRegistry(agentDir, {});
   assert.ok(registry.errors.some((error) => /timeout/i.test(error)));
   assert.equal(registry.get("codex").policy.timeouts.maxMs, 300000);
+});
+
+test("workspace-writing modules must declare a write gate", async () => {
+  const { BackendRegistry } = await import("../src/registry.ts");
+  assert.throws(
+    () => new BackendRegistry([definition("ungated", { workspaceWrite: true })]),
+    /writeGate/,
+  );
+  const registry = new BackendRegistry([
+    definition("gated", {
+      workspaceWrite: true,
+      writeGate: { supported: () => false, message: () => "not validated" },
+    }),
+  ]);
+  assert.equal(registry.get("gated").policy.writeGate.supported("1.0.0"), false);
 });
