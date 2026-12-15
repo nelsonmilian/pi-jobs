@@ -359,7 +359,7 @@ npm run check
 npm pack --dry-run
 ```
 
-Default tests use fake agents and temporary repositories and send no model requests. CI checks native invocation/configuration contracts, protocol handling, process cleanup, and workspace coordination on macOS and Linux. It does not claim to validate each installed native sandbox without the explicit live checks. Live checks incur model usage and require a deliberate opt-in:
+Default tests use fake agents and temporary repositories and send no model requests. CI checks native invocation/configuration contracts, protocol handling, process cleanup, and workspace coordination on Ubuntu. A macOS job is available through the workflow_dispatch input because GitHub-hosted macOS runner capacity is unpredictable. CI does not claim to validate each installed native sandbox without the explicit live checks. Live checks incur model usage and require a deliberate opt-in:
 
 ```sh
 npm run test:live -- codex

@@ -1,14 +1,32 @@
 name: Checks
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Run the macOS job (GitHub-hosted macOS runners may queue)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   check:
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-15-intel]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm pack --dry-run
+  check-macos:
+    if: github.event_name == 'workflow_dispatch' && inputs.macos
+    runs-on: macos-15-intel
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

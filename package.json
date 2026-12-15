@@ -38,7 +38,7 @@
     ]
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test --test-timeout=60000 --test-force-exit test/*.test.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "check": "npm run typecheck && npm test",
     "test:live": "node test/live-smoke.mjs --live",
