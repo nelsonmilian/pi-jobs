@@ -116,24 +116,47 @@ export const completionPointer = (job: JobSnapshot): string =>
  * Rows for the narrow sidebar: status mark, short name, cost. Newest first, so the
  * job you just started is at the top.
  */
+const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const activeProgress = (job: JobSnapshot): string | undefined => {
+  const runs = Object.entries(job.runs).filter((entry): entry is [string, NonNullable<typeof entry[1]>] => entry[1] !== undefined);
+  if (!runs.length) return undefined;
+  const withProgress = runs.find(([, run]) => run.progress);
+  const [backend, run] = withProgress ?? runs[0]!;
+  return `${backend}: ${run.phase}${run.progress ? ` · ${plain(run.progress).slice(0, 120)}` : ""}`;
+};
+
 export function sidebarLines(
   jobs: JobSnapshot[],
-  view: { limit?: number } = {},
+  view: { limit?: number; frame?: number } = {},
 ): PanelLine[] {
   const limit = view.limit ?? 10;
   const sorted = [...jobs].sort((a, b) => b.startedAt - a.startedAt);
   const active = sorted.filter((job) => job.phase !== "settled").length;
   const shown = sorted.slice(0, limit);
+  const spin = (job: JobSnapshot) =>
+    job.phase === "settled" || view.frame === undefined
+      ? glyph(job)
+      : (SPINNER[view.frame % SPINNER.length] ?? glyph(job));
   const lines: PanelLine[] = [
     {
       kind: "header",
       text: `JOBS ${active} active · ${sorted.length - active} done`,
     },
-    ...shown.map((job) => ({
-      kind: "row" as const,
-      text: `${glyph(job)} ${shortId(job)}${costText(job)}`,
-      job,
-    })),
+    ...shown.flatMap((job) => {
+      const rows: PanelLine[] = [
+        {
+          kind: "row" as const,
+          text: `${spin(job)} ${shortId(job)}${costText(job)}`,
+          job,
+        },
+      ];
+      if (job.phase !== "settled") {
+        const progress = activeProgress(job);
+        if (progress)
+          rows.push({ kind: "hint", text: `  ${progress}` });
+      }
+      return rows;
+    }),
   ];
   if (sorted.length > shown.length)
     lines.push({ kind: "hint", text: `+${sorted.length - shown.length} more` });

@@ -8,7 +8,7 @@ import { failed } from "./shared.ts";
 export const executable = (backend: Backend) =>
   backend === "antigravity" ? "agy" : backend;
 const capabilities = (backend: Backend): AdapterProfile["capabilities"] => ({
-  progress: backend === "grok" ? "result-only" : "events",
+  progress: "events",
   cancellation:
     backend === "pi"
       ? "protocol"

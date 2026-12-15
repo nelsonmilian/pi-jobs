@@ -34,6 +34,30 @@ export function validId(value: string): string {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+const isRunViewValue = (value: unknown): boolean =>
+  isRecord(value) &&
+  isPhase(value.phase) &&
+  (value.progress === undefined || typeof value.progress === "string") &&
+  (value.usage === undefined || isRecord(value.usage));
+const isRootChangeValue = (value: unknown): boolean =>
+  isRecord(value) &&
+  typeof value.dir === "string" &&
+  isStringArray(value.changed) &&
+  isStringArray(value.removed) &&
+  typeof value.complete === "boolean" &&
+  typeof value.attribution === "string" &&
+  typeof value.diffStat === "string";
+const isResultValue = (value: unknown): boolean =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  typeof value.provider === "string" &&
+  isOutcome(value.outcome) &&
+  typeof value.text === "string" &&
+  isRecord(value.usage) &&
+  typeof value.cleanupConfirmed === "boolean";
+
 const isNotificationState = (value: unknown): value is NotificationState => {
   if (!isRecord(value) || typeof value.state !== "string") return false;
   switch (value.state) {
@@ -158,21 +182,37 @@ const upgradeFields = (record: Record<string, unknown>) => {
 const looksLikeSnapshot = (record: Record<string, unknown>): boolean =>
   record.schemaVersion === 2 &&
   typeof record.id === "string" &&
-  isPhase(record.phase) &&
-  isJobStatus(record.status) &&
-  (record.outcome === undefined || isOutcome(record.outcome)) &&
+  typeof record.sessionId === "string" &&
+  typeof record.epoch === "string" &&
   typeof record.pid === "number" &&
-  typeof record.startedAt === "number" &&
-  Array.isArray(record.results) &&
-  isRecord(record.runs) &&
-  Array.isArray(record.roots) &&
-  Array.isArray(record.readResultIds) &&
-  Array.isArray(record.notes) &&
+  typeof record.ownerBirth === "string" &&
+  typeof record.cwd === "string" &&
   typeof record.task === "string" &&
   Array.isArray(record.backends) &&
   record.backends.every(isBackend) &&
+  (record.mode === "workspace" || record.mode === "research") &&
+  isPhase(record.phase) &&
+  isJobStatus(record.status) &&
+  (record.outcome === undefined || isOutcome(record.outcome)) &&
+  typeof record.startedAt === "number" &&
+  (record.finishedAt === undefined || typeof record.finishedAt === "number") &&
+  typeof record.revision === "number" &&
+  typeof record.writable === "boolean" &&
+  typeof record.model === "string" &&
+  Array.isArray(record.results) &&
+  record.results.every(isResultValue) &&
+  isRecord(record.runs) &&
+  Object.entries(record.runs).every(
+    ([backend, value]) => isBackend(backend) && isRunViewValue(value),
+  ) &&
+  Array.isArray(record.roots) &&
+  record.roots.every(isRootChangeValue) &&
+  isStringArray(record.readResultIds) &&
   typeof record.logPath === "string" &&
-  typeof record.reportPath === "string";
+  typeof record.reportPath === "string" &&
+  isStringArray(record.notes) &&
+  isNotificationState(record.notification) &&
+  isPersistence(record.persistence);
 
 export function atomicJson(path: string, value: unknown) {
   const temp = `${path}.${randomUUID()}.tmp`;
@@ -192,32 +232,40 @@ export class JobStore {
     this.root = root;
   }
   /** One job directory. The historical `workers/` name keeps existing records readable. */
-  directory() {
-    const path = join(this.root, "workers");
+  directoryPath() {
+    return join(this.root, "workers");
+  }
+  private ensureDirectory() {
+    const path = this.directoryPath();
     mkdirSync(path, { recursive: true, mode: 0o700 });
     chmodSync(path, 0o700);
     return path;
   }
   paths(id: string) {
-    const dir = this.directory();
-    validId(id);
+    const cleanId = validId(id);
+    const dir = this.directoryPath();
     return {
-      logPath: join(dir, `${id}.log`),
-      reportPath: join(dir, `${id}.result.json`),
-      metaPath: join(dir, `${id}.meta.json`),
+      logPath: join(dir, `${cleanId}.log`),
+      reportPath: join(dir, `${cleanId}.result.json`),
+      metaPath: join(dir, `${cleanId}.meta.json`),
     };
   }
   save(job: JobSnapshot) {
-    atomicJson(this.paths(job.id).metaPath, job);
+    const paths = this.paths(job.id);
+    this.ensureDirectory();
+    atomicJson(paths.metaPath, job);
   }
   report(job: JobSnapshot) {
-    atomicJson(job.reportPath, job);
+    this.ensureDirectory();
+    atomicJson(this.paths(job.id).reportPath, job);
   }
   append(job: JobSnapshot, text: string) {
-    appendFileSync(job.logPath, text + "\n", { mode: 0o600 });
+    const paths = this.paths(job.id);
+    this.ensureDirectory();
+    appendFileSync(paths.logPath, text + "\n", { mode: 0o600 });
   }
   read(id: string): JobSnapshot | undefined {
-    validId(id);
+    id = validId(id);
     try {
       const paths = this.paths(id);
       const parsed: unknown = JSON.parse(readFileSync(paths.metaPath, "utf8"));
@@ -230,6 +278,17 @@ export class JobStore {
             ? backends
             : ["pi"];
         parsed.task ??= "";
+        parsed.sessionId ??= "";
+        parsed.epoch ??= "";
+        parsed.ownerBirth ??= "";
+        parsed.cwd ??= "";
+        parsed.revision ??= 0;
+        parsed.writable ??= false;
+        parsed.model ??= "default";
+        parsed.mode =
+          parsed.mode === "research" ? "research" : "workspace";
+        parsed.logPath ??= paths.logPath;
+        parsed.reportPath ??= paths.reportPath;
         if (!looksLikeSnapshot(parsed)) return undefined;
         const record = parsed as unknown as JobSnapshot;
         if (record.phase !== "settled") {
@@ -251,6 +310,8 @@ export class JobStore {
                 reportBackends.every(isBackend)
                   ? reportBackends
                   : record.backends;
+              reportRaw.mode =
+                reportRaw.mode === "research" ? "research" : "workspace";
               if (looksLikeSnapshot(reportRaw))
                 return reportRaw as unknown as JobSnapshot;
             }
@@ -298,21 +359,74 @@ export class JobStore {
       }
       // Legacy records remain read-only. Do not infer success from log prose.
       const backends = parsed.backends ?? parsed.providers;
+      const phase =
+        parsed.status === "running" &&
+        typeof parsed.pid === "number" &&
+        pidAlive(parsed.pid)
+          ? ("running" as const)
+          : ("settled" as const);
+      const status = isJobStatus(parsed.status)
+        ? parsed.status
+        : phase === "running"
+          ? "running"
+          : "failed";
+      const legacyRoots = Array.isArray(parsed.roots)
+        ? parsed.roots.flatMap((root) =>
+            isRecord(root) &&
+            typeof root.dir === "string" &&
+            isStringArray(root.changed) &&
+            isStringArray(root.removed)
+              ? [
+                  {
+                    dir: root.dir,
+                    changed: root.changed,
+                    removed: root.removed,
+                    complete:
+                      typeof root.complete === "boolean"
+                        ? root.complete
+                        : true,
+                    attribution:
+                      typeof root.attribution === "string"
+                        ? root.attribution
+                        : "",
+                    diffStat:
+                      typeof root.diffStat === "string" ? root.diffStat : "",
+                  },
+                ]
+              : [],
+          )
+        : [];
       return {
-        ...parsed,
+        schemaVersion: 2,
+        id,
+        sessionId:
+          typeof parsed.sessionId === "string" ? parsed.sessionId : "",
+        epoch: typeof parsed.epoch === "string" ? parsed.epoch : "",
+        pid: typeof parsed.pid === "number" ? parsed.pid : 0,
+        ownerBirth:
+          typeof parsed.ownerBirth === "string" ? parsed.ownerBirth : "",
+        mode: parsed.mode === "research" ? "research" : "workspace",
+        cwd: typeof parsed.cwd === "string" ? parsed.cwd : "",
+        task: typeof parsed.task === "string" ? parsed.task : "",
         backends:
           Array.isArray(backends) && backends.every(isBackend)
             ? backends
             : ["pi"],
-        phase:
-          parsed.status === "running" &&
-          typeof parsed.pid === "number" &&
-          pidAlive(parsed.pid)
-            ? "running"
-            : "settled",
+        phase,
+        status,
+        ...(isOutcome(parsed.outcome) ? { outcome: parsed.outcome } : {}),
+        startedAt:
+          typeof parsed.startedAt === "number" ? parsed.startedAt : 0,
+        ...(typeof parsed.finishedAt === "number"
+          ? { finishedAt: parsed.finishedAt }
+          : {}),
+        revision:
+          typeof parsed.revision === "number" ? parsed.revision : 0,
+        writable: parsed.writable === true,
+        model: typeof parsed.model === "string" ? parsed.model : "default",
         results: [],
         runs: {},
-        roots: Array.isArray(parsed.roots) ? parsed.roots : [],
+        roots: legacyRoots,
         readResultIds: [],
         notification: { state: "disabled", reason: "legacy" },
         persistence: upgradePersistence(parsed.persistence),
@@ -320,7 +434,7 @@ export class JobStore {
           "Legacy metadata; result and usage fields may be unavailable.",
         ],
         ...paths,
-      } as unknown as JobSnapshot;
+      };
     } catch {
       /* Missing or corrupt historical metadata. */
       return undefined;
@@ -329,7 +443,7 @@ export class JobStore {
   list(): JobSnapshot[] {
     const files: Array<{ id: string; mtime: number }> = [];
     try {
-      const dir = this.directory();
+      const dir = this.directoryPath();
       for (const name of readdirSync(dir)) {
         if (!name.endsWith(".meta.json")) continue;
         try {

@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Grok headless jobs now use `streaming-json`. Grok reports live tool/plan/status progress, concatenated text results, session IDs, and final cost/usage from `end` events. The adapter no longer waits for one final JSON object.
 - Completion pointers now name the job report, action-log path, and log-search call. `jobs` action `log` accepts `query` for case-insensitive, line-numbered searches of the per-job action log; `maxChars` bounds the returned matches.
 - Removed the legacy advisor and worker compatibility surface: the separate inspection commands, panel filters, request and snapshot fields, kind split, and advisor storage path. An advisor is a layer to build on top of `jobs`, not a job type inside it.
 - Workspace writes are admitted from the validated floor up to a per-backend cap instead of exact release equality, so an ordinary CLI update no longer disables writes. Ranges are floor inclusive and cap exclusive: Pi `>=1.5.0 <2.0.0`, Codex `>=0.167.0 <0.178.0`, Claude Code `>=2.1.319 <3.0.0`, Grok `>=1.0.70 <2.0.0`, Antigravity `>=1.4.12 <2.0.0`.
@@ -22,6 +23,13 @@
 
 ### Fixed
 
+- The sidebar renders from live in-memory runtime snapshots instead of calling `JobStore.list()` on every redraw. It no longer runs synchronous metadata reads or `/bin/ps` checks per tick, and it tracks the current runtime instead of a stale session closure.
+- Active sidebar rows animate with a time-based spinner and show the latest per-job progress line. Animation pauses when the board is hidden or idle.
+- `JobStore` read paths are read-only: `paths()` and `read()` normalize IDs with `validId()`, and directory creation/chmod happens only on writes.
+- Legacy snapshot reads now fill all required fields and validate results, runs, roots, and metadata shapes instead of casting partial records.
+- A fast non-zero CLI exit retains its classified `cli_exit` diagnostic instead of being masked as `protocol_error`. Requested effort is reported for non-Pi configuration events, and stop/timeout clears synthetic preparation errors.
+- Unexpected runtime failures are caught and settled instead of becoming unhandled rejections. `JobSnapshot.mode` is required and model/reasoning maps are narrowed to backend keys.
+- Development dependencies and lockfile are updated to Pi 1.10.0.
 - Grok's `--tools` allowlist named tools that Grok 1.0.77 does not have (`x_search`, `XSearch`, and `write_file`). Grok then keeps its full toolset instead of applying the allowlist, so the task allowlist now uses valid names only, with `write` replacing `write_file` for writers. Grok's description also no longer claims X search support.
 - A CLI that stops advertising a required restriction flag now fails as `unsupported_cli_version` and names the missing flags. That probe error used to be swallowed into `adapter_setup_failed`.
 - A report cut at `maxChars` no longer stops at the first oversized result. The budget is filled with whatever else fits, the receipt names the result ids that were dropped, and a reader sees unread results before ones it already saw. Previously one long result starved every later one, and a single oversized result acknowledged nothing, so a job stayed unread and re-notifyed forever.
@@ -30,7 +38,7 @@
 - A job recovered from a dead owner records an end time and marks its pointer suppressed. It used to settle with no end time, so it showed no elapsed time, and kept a pending notification nothing could ever send.
 - A quarantined write lease no longer keeps a stale `launching` flag, and quarantining a lease that was already released no longer writes the file back into existence. The refusal to reclaim a quarantined lease automatically is unchanged on purpose: cleanup that could not be confirmed means the recorded child set may be incomplete, so an operator clears it by removing `<agentDir>/job-locks/<job-id>.json` once nothing from that job is writing.
 - A pointer that failed to queue now records why, taken from the host error and capped at 200 characters. The state used to carry one fixed sentence in a separate field that any reader could set on any state.
-- Tests: 100 automated cases. Added regression coverage for finalization reconciliation, guarded completion-pointer transitions, malformed pointer/persistence records, malformed lease records, and pruning read settled jobs while preserving historical snapshots.
+- Tests: 104 automated cases. Added regression coverage for finalization reconciliation, guarded completion-pointer transitions, malformed pointer/persistence records, malformed lease records, and pruning read settled jobs while preserving historical snapshots.
 
 ### Interface
 

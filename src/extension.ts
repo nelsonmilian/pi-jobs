@@ -476,7 +476,7 @@ export default function registerJobs(pi: ExtensionAPI) {
    */
   const toggleSidebar = async (ctx: ExtensionContext) => {
     await stopping;
-    const board = ensure(ctx);
+    ensure(ctx);
     if (sideHandle) {
       sideHandle.setHidden(!sideHandle.isHidden());
       sideTui?.requestRender();
@@ -494,18 +494,27 @@ export default function registerJobs(pi: ExtensionAPI) {
     }
     void ctx.ui.custom<void>((tui, theme, _keys) => {
       sideTui = tui;
-      const refresh = setInterval(() => tui.requestRender(), 1000);
+      let hasActive = false;
+      let lastIdleRefresh = 0;
+      const refresh = setInterval(() => {
+        if (sideHandle?.isHidden()) return;
+        const now = Date.now();
+        if (hasActive || now - lastIdleRefresh >= 1000) {
+          lastIdleRefresh = now;
+          tui.requestRender();
+        }
+      }, 150);
       refresh.unref?.();
       return {
         render(width: number) {
-          const jobs = board
-            .list()
-            .filter(
-              (job) =>
-                job.sessionId === ctx.sessionManager.getSessionId() ||
-                job.phase !== "settled",
-            );
-          return sidebarLines(jobs).map((line) =>
+          const currentSession = ctx.sessionManager.getSessionId();
+          const jobs = (runtime?.ownedSnapshots() ?? []).filter(
+            (job) => job.sessionId === currentSession,
+          );
+          hasActive = jobs.some((job) => job.phase !== "settled");
+          return sidebarLines(jobs, {
+            frame: Math.floor(Date.now() / 150),
+          }).map((line) =>
             theme.style(
               padTo(truncateToWidth(plain(line.text), width, "…"), width),
               {

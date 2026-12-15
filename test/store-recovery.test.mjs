@@ -198,6 +198,7 @@ test("action log search is case-insensitive, line-numbered, and bounded", () => 
   const root = mkdtempSync(join(tmpdir(), "pi-jobs-store-"));
   try {
     const store = new JobStore(root);
+    mkdirSync(join(root, "workers"), { recursive: true });
     const paths = store.paths("j-search");
     writeFileSync(
       paths.logPath,
@@ -212,6 +213,39 @@ test("action log search is case-insensitive, line-numbered, and bounded", () => 
     assert.equal(bounded.truncated, true);
     assert.match(bounded.text, /more matches/);
     assert.match(store.searchLog({ id: "j-missing" }, "x").text, /No action log found/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("store reads normalize quoted ids without creating or chmodding on read", () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-jobs-store-"));
+  try {
+    seed(root, "j-norm", {
+      schemaVersion: 2,
+      id: "j-norm",
+      backends: ["pi"],
+      phase: "settled",
+      status: "completed",
+      outcome: "succeeded",
+      pid: process.pid,
+      startedAt: Date.now() - 1000,
+      finishedAt: Date.now(),
+      results: [],
+      runs: {},
+      roots: [],
+      readResultIds: [],
+      notification: { state: "queued" },
+      persistence: "ok",
+      task: "test",
+      notes: [],
+      logPath: "/tmp/j-norm.log",
+      reportPath: "/tmp/j-norm.report.json",
+    });
+    const store = new JobStore(root);
+    assert.equal(store.read(" 'j-norm' ")?.id, "j-norm");
+    const missing = new JobStore(join(root, "absent"));
+    assert.deepEqual(missing.list(), []);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

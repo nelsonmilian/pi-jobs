@@ -42,7 +42,7 @@ Rules:
 - `start` persists local admission and returns `preparing` before remote submission. Return admission/storage errors without submitting. An optional `waitTimeoutMs` waits for the same job, without changing the remote lifetime.
 - `status`, `log`, `wait`, and `stop` accept either execution kind. Batch `status` reports cached state and when it was last checked, triggering a due refresh under the coordinator lease. A rate-limited refresh still returns the cached snapshot with its warning.
 - Batch `wait` defaults to 20000 ms and can return active status/available results. `maxChars` bounds presentation; add result pagination with `afterCustomId` and `limit` so large results need not be loaded into one tool response. Row order in reports is admission order, independent of provider result order.
-- `action:"backends"` retains existing CLI entries and adds a separate `batchProviders` capability collection. Do not add OpenRouter to the native `Backend` enum. The jobs panel shows execution kind, provider, counts, cached-state freshness, and needs-attention warnings.
+- `action:"backends"` retains existing CLI entries and adds a separate `batchProviders` capability collection. Do not add OpenRouter to the native `Backend` enum. Conversation cards and the sidebar show execution kind, provider, counts, cached-state freshness, and needs-attention warnings.
 
 `stop` means request remote cancellation when the adapter supports it. It returns a visible unsupported-cancellation result when cancellation is unavailable, leaving the remote job active. Aborting a waiter stops only that wait. Closing Pi stops local observation, not provider execution.
 
@@ -76,7 +76,7 @@ On `session_start`, schedule recovery after local startup without blocking the U
 
 Bound concurrent startup checks and HTTP operation timeouts. Persist polling/backoff state so multiple sessions or repeated restarts cannot create a burst. Other Pi sessions skip a job with a live operation owner; recovery can continue after that owner is disproved dead. Shutting down a collector aborts its local network waits without implying remote cancellation.
 
-Show recovered jobs and row counts in `/jobs`. When newly collected results are ready, use one short completion pointer in the collecting session, subject to durable notification-attempt state and existing receipts. Do not inject entire provider responses into the new conversation or imply a pointer was read. Uncertain delivery attempts remain visible rather than being blindly resent on every restart.
+Show recovered jobs and row counts in conversation cards and `/jobs side`. When newly collected results are ready, use one short completion pointer in the collecting session, subject to durable notification-attempt state and existing receipts. Do not inject entire provider responses into the new conversation or imply a pointer was read. Uncertain delivery attempts remain visible rather than being blindly resent on every restart.
 
 ## Execution state and independent observation
 

@@ -121,6 +121,22 @@ test("plain strips escapes and turns tabs into spaces", () => {
   assert.equal(plain("a\r\nb"), "a\nb");
 });
 
+test("active sidebar rows animate and show live progress", () => {
+  const active = job({
+    runs: {
+      claude: { phase: "running", progress: "Reading src/extension.ts" },
+    },
+  });
+  const activeLines = sidebarLines([active], { frame: 0 });
+  assert.match(activeLines[1].text, /^⠋ demo-1/);
+  assert.equal(
+    activeLines[2].text,
+    "  claude: running · Reading src/extension.ts",
+  );
+  const settled = sidebarLines([done()], { frame: 0 });
+  assert.match(settled[1].text, /^✓ demo-1/);
+});
+
 test("the sidebar row is short, marked, and costed", () => {
   const lines = sidebarLines([
     job({ id: "j-tp-claude-24f8dfd7" }),

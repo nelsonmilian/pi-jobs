@@ -76,7 +76,7 @@ export function command(
         "--prompt-file",
         promptFile,
         "--output-format",
-        "json",
+        "streaming-json",
         "--permission-mode",
         "dontAsk",
         "--sandbox",

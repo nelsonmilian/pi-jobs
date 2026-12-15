@@ -19,9 +19,9 @@ export async function runProtocol(
     effort: string | undefined,
     nativeId: string | undefined;
   let proc: SupervisedProcess;
-  let serial = 0,
-    grokBuffer = "";
+  let serial = 0;
   let messageOrdinal = 0;
+  const grokTools = new Map<string, string>();
   // `agent_settled` finalizes without being awaited, because the transport stays open
   // for the stats reply. Keep the promise so the result is read after it finishes.
   let settling: Promise<void> | undefined;
@@ -134,17 +134,7 @@ export async function runProtocol(
     proc.finish();
   };
   const receive = (line: string) => {
-    let parsed: unknown;
-    if (backend === "grok") {
-      grokBuffer += line + "\n";
-      if (Buffer.byteLength(grokBuffer) > 1024 * 1024)
-        throw Error("Grok result exceeds capture limit.");
-      try {
-        parsed = JSON.parse(grokBuffer);
-      } catch {
-        return;
-      }
-    } else parsed = JSON.parse(line);
+    const parsed: unknown = JSON.parse(line);
     if (!isRecord(parsed)) throw Error("Invalid protocol object.");
     const record = parsed;
     if (backend === "pi") {
@@ -267,18 +257,91 @@ export async function runProtocol(
             : failed("native_failure", diagnostic(JSON.stringify(record))),
         );
     } else if (backend === "grok") {
-      complete(
-        record.stopReason === "end_turn" &&
-          typeof record.text === "string" &&
-          record.text.trim()
-          ? {
-              outcome: "succeeded",
-              text: record.text,
-              usage: usage(record.usage),
-              cleanupConfirmed: true,
-            }
-          : failed("native_failure", diagnostic(JSON.stringify(record))),
-      );
+      if (record.type === "text" || record.type === "thought") {
+        if (typeof record.data === "string" && record.data) {
+          if (record.type === "text") answer += record.data;
+          emit({
+            type: "progress",
+            category: "text",
+            text: record.type === "thought" ? "Thinking" : record.data,
+          });
+        }
+      } else if (record.type === "tool_call") {
+        const id =
+          typeof record.toolCallId === "string"
+            ? record.toolCallId
+            : undefined;
+        const title =
+          typeof record.title === "string" ? record.title : undefined;
+        const toolName =
+          typeof record.toolName === "string" ? record.toolName : undefined;
+        const status =
+          typeof record.status === "string" ? record.status : undefined;
+        const label =
+          title && toolName
+            ? `${title} (${toolName})`
+            : (title ?? toolName ?? "tool");
+        if (id) grokTools.set(id, label);
+        emit({
+          type: "progress",
+          category: "tool",
+          text: `${label}${status ? ` · ${status}` : ""}`,
+        });
+      } else if (record.type === "tool_call_update") {
+        const id =
+          typeof record.toolCallId === "string"
+            ? record.toolCallId
+            : undefined;
+        const label = (id && grokTools.get(id)) || "tool";
+        const status =
+          typeof record.status === "string" ? record.status : "updated";
+        emit({
+          type: "progress",
+          category: "tool",
+          text: `${label} · ${status}`,
+        });
+      } else if (record.type === "plan") {
+        emit({
+          type: "progress",
+          category: "status",
+          text: "Plan updated",
+        });
+      } else if (record.type === "max_turns_reached") {
+        emit({
+          type: "progress",
+          category: "status",
+          text: "Max turns reached",
+        });
+      } else if (
+        typeof record.type === "string" &&
+        record.type.startsWith("auto_compact")
+      ) {
+        emit({
+          type: "progress",
+          category: "status",
+          text: "Compacting context",
+        });
+      } else if (record.type === "end") {
+        nativeId =
+          typeof record.sessionId === "string"
+            ? record.sessionId
+            : undefined;
+        const resultUsage = usage(record.usage, record.total_cost_usd);
+        if (record.usage_is_incomplete === true)
+          resultUsage.completeness = "interim";
+        complete(
+          record.stopReason === "end_turn" && answer.trim()
+            ? {
+                outcome: "succeeded",
+                text: answer,
+                usage: resultUsage,
+                cleanupConfirmed: true,
+              }
+            : failed("native_failure", diagnostic(JSON.stringify(record))),
+        );
+      } else if (record.type === "error") {
+        complete(failed("native_failure", diagnostic(JSON.stringify(record))));
+      }
     } else {
       if (record.event === "init") {
         const init = isRecord(record.init) ? record.init : undefined;
@@ -351,6 +414,7 @@ export async function runProtocol(
     proc = supervise(prepared.plan, { line: receive });
     context.signal.addEventListener("abort", abort, { once: true });
     if (context.signal.aborted) abort();
+    let beginError: unknown;
     const begin = async () => {
       if (proc.pid) await context.onProcess?.(proc.pid);
       context.signal.throwIfAborted();
@@ -383,19 +447,13 @@ export async function runProtocol(
         emit({
           type: "configuration",
           model: spec.model,
-          effort,
+          effort: spec.effort,
           evidence: "requested",
         });
       }
     };
-    const starting = begin().catch(() => {
-      if (!context.signal.aborted)
-        complete(
-          failed(
-            "protocol_error",
-            "CLI setup, command, or workspace lease registration failed.",
-          ),
-        );
+    const starting = begin().catch((error) => {
+      beginError = error;
       return proc.stop();
     });
     const closed = await proc.closed;
@@ -427,6 +485,11 @@ export async function runProtocol(
       );
     else if (!terminal && closed.code !== 0)
       result = failed("cli_exit", diagnostic(closed.stderr));
+    else if (!terminal && beginError)
+      result = failed(
+        "protocol_error",
+        "CLI setup, command, or workspace lease registration failed.",
+      );
     if (
       context.signal.aborted &&
       (!terminal || terminal.outcome !== "succeeded")

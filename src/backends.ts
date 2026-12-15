@@ -47,7 +47,7 @@ export const backendCatalog = [
     auth: "Grok CLI authentication",
     tools:
       "Native web search and fetching plus workspace tools with native CLI sandbox/permission controls",
-    interface: "JSON result",
+    interface: "streaming-json events",
     model: "Grok CLI model identifier",
   },
   {

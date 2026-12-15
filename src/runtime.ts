@@ -187,7 +187,9 @@ export class JobRuntime {
     }
     this.publish(job);
     // Admission is synchronous. No filesystem preparation or child launch precedes registration.
-    job.done = Promise.resolve().then(() => this.drive(job));
+    job.done = Promise.resolve()
+      .then(() => this.drive(job))
+      .catch((error) => this.failJob(job, error));
     return clone(view);
   }
   snapshot(id: string): JobSnapshot {
@@ -584,8 +586,10 @@ export class JobRuntime {
     if (
       finished.decision === "cancelled" ||
       finished.decision === "timed_out"
-    )
+    ) {
       result.outcome = finished.decision;
+      result.error = undefined;
+    }
     if (!result.cleanupConfirmed) {
       result.outcome = "failed";
       result.error = {
@@ -715,6 +719,45 @@ export class JobRuntime {
     );
     this.publish(job);
     await this.finalizeJob(job, preparation.lease, preparation.before);
+  }
+  private failJob(job: OwnedJob, error: unknown): void {
+    const now = Date.now();
+    for (const run of job.runs) {
+      if (run.state.phase === "settled") continue;
+      try {
+        if (run.state.phase !== "finalizing")
+          run.state = transition(run.state, {
+            type: "finish",
+            outcome: "failed",
+          });
+        if (run.state.phase === "finalizing")
+          run.state = transition(run.state, {
+            type: "finalize",
+            outcome: "failed",
+          });
+        run.state = transition(run.state, {
+          type: "settle",
+          reportId: job.view.id,
+          now,
+        });
+      } catch {
+        /* Best-effort recovery from an internal invariant failure. */
+      }
+    }
+    job.view.outcome = "failed";
+    job.view.finishedAt = now;
+    job.view.notes.push(
+      `Internal runtime failure: ${error instanceof Error ? error.message.slice(0, 200) : "unknown"}`,
+    );
+    this.project(job);
+    job.view.status = statusOf("settled", "failed");
+    try {
+      this.store.report(job.view);
+    } catch {
+      job.view.persistence = { failed: "report" };
+    }
+    this.publish(job);
+    this.scheduleNotification(job);
   }
   private scheduleNotification(job: OwnedJob) {
     if (this.closed || job.view.notification.state !== "pending") return;

@@ -143,8 +143,8 @@ export interface JobRequest {
   name?: string | undefined;
   context?: string | undefined;
   refs?: string[] | undefined;
-  model?: string | Record<string, string> | undefined;
-  reasoning?: string | Record<string, string> | undefined;
+  model?: string | Partial<Record<Backend, string>> | undefined;
+  reasoning?: string | Partial<Record<Backend, string>> | undefined;
   write?: boolean | undefined;
   writeRoots?: string[] | undefined;
   transcriptPath?: string | undefined;
@@ -182,7 +182,7 @@ export interface RunView {
   usage?: UsageTotals;
 }
 export interface JobSnapshot {
-  mode?: "workspace" | "research";
+  mode: "workspace" | "research";
   schemaVersion: 2;
   id: string;
   sessionId: string;

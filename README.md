@@ -6,7 +6,7 @@ This is an early private preview. The repository is private and npm publishing i
 
 ## Install
 
-Requires Node.js 24 or newer and Pi. The host extension and skill loader are tested against Pi 1.5.2. Install only the native CLIs you intend to use and authenticate them separately. Install the sandbox dependencies required by each CLI on your platform. This extension requires POSIX process groups; native Windows is unsupported. Native sandbox support and scope are determined by the selected CLI.
+Requires Node.js 24 or newer and Pi. The host extension and skill loader are tested against Pi 1.10.0. Install only the native CLIs you intend to use and authenticate them separately. Install the sandbox dependencies required by each CLI on your platform. This extension requires POSIX process groups; native Windows is unsupported. Native sandbox support and scope are determined by the selected CLI.
 
 The package declares Pi's host modules in `peerDependencies` and Pi supplies them, so the runtime needs no dependency install of its own.
 
@@ -94,7 +94,7 @@ The manifest declares two resources: the extension at `./index.ts` and the skill
 
 Omit a property to load everything the package declares, or set it to `[]` to load none of that type. A filter narrows the manifest; it cannot expose a resource the package does not declare. `pi config` toggles discovered resources; `pi config --local` starts in project scope.
 
-Checked against Pi 1.5.2 with an installed copy: the plain entry advertises the `jobs` skill exactly once, and `skills: []` leaves the `jobs` tool loaded with no advertised skill.
+Checked against Pi 1.10.0 with an installed copy: the plain entry advertises the `jobs` skill exactly once, and `skills: []` leaves the `jobs` tool loaded with no advertised skill.
 
 ### Update and remove
 
@@ -116,7 +116,7 @@ Pi identifies an npm package by name, a git package by repository URL without th
 
 Reading a report with `status` counts as read the same way `wait` does, so a job whose results were all shown sends no completion pointer. A report cut at `maxChars` names the result ids it dropped, and unread results come first on the next read.
 
-`/jobs side` toggles a persistent board pinned to the right edge: status mark, short name, and cost per job, newest first. It never takes the keyboard and never reports a wait, so you keep typing. The conversation cards and the `jobs` tool provide detail and actions. Pi overlays cover text instead of reflowing it, so the board hides the rightmost columns of whatever is behind it. It draws itself only on terminals at least 140 columns wide, and the same command hides it again. The `/jobs` command no longer opens a separate panel; `/jobs side` toggles the board and other arguments show a hint.
+`/jobs side` toggles a persistent board pinned to the right edge: status mark, short name, and cost per job, newest first. Active rows use an animated spinner and show the latest per-backend progress line; the animation pauses when the board is hidden or no job is active. It never takes the keyboard and never reports a wait, so you keep typing. The conversation cards and the `jobs` tool provide detail and actions. Pi overlays cover text instead of reflowing it, so the board hides the rightmost columns of whatever is behind it. It draws itself only on terminals at least 140 columns wide, and the same command hides it again. The `/jobs` command no longer opens a separate panel; `/jobs side` toggles the board and other arguments show a hint.
 
 Start a read-only project review with Pi:
 

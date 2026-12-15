@@ -22,6 +22,7 @@ test("model and reasoning selections map to each CLI flag set", () => {
   const grok = command("grok", "q", { model: "grok-5", reasoning: "low" });
   assert.ok(grok.includes("--model") && grok.includes("grok-5"));
   assert.ok(grok.includes("--reasoning-effort") && grok.includes("low"));
+  assert.equal(grok[grok.indexOf("--output-format") + 1], "streaming-json");
 
   // Antigravity now supports explicit model and effort selection.
   assert.ok(

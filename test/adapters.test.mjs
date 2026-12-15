@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-async function run(t, backend, script, { abortAfter, mode } = {}) {
+async function run(t, backend, script, { abortAfter, mode, effort } = {}) {
   const { runProtocol } = await import("../src/adapters.ts");
   const root = await mkdtemp(join(tmpdir(), "pi-adapter-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -23,6 +23,7 @@ async function run(t, backend, script, { abortAfter, mode } = {}) {
         {
           backend,
           mode,
+          effort,
           runId: "fixture",
           cwd: root,
           prompt: "test",
@@ -119,7 +120,7 @@ test("Grok and Antigravity retain their own result semantics", async (t) => {
   const grok = await run(
     t,
     "grok",
-    emit([{ text: "answer", stopReason: "max_turns" }]),
+    emit([{ type: "end", stopReason: "max_turns", text: "answer" }]),
   );
   assert.equal(grok.result.outcome, "failed");
   const agy = await run(
@@ -140,19 +141,88 @@ test("Grok and Antigravity retain their own result semantics", async (t) => {
   assert.equal(agy.result.outcome, "succeeded");
   assert.equal(agy.result.text, "answer");
 });
-test("Grok result-json may span multiple lines", async (t) => {
-  const output = JSON.stringify(
-    { text: "answer", stopReason: "end_turn" },
-    null,
-    2,
-  );
-  const { result } = await run(
+test("Grok streaming-json reports tool progress and completes from end", async (t) => {
+  const { result, events } = await run(
     t,
     "grok",
-    `process.stdin.resume();process.stdin.on('end',()=>process.stdout.write(${JSON.stringify(output)}));`,
+    emit([
+      { type: "thought", data: "thinking" },
+      {
+        type: "tool_call",
+        toolCallId: "c1",
+        title: "Read",
+        toolName: "read_file",
+        status: "in_progress",
+      },
+      {
+        type: "tool_call_update",
+        toolCallId: "c1",
+        status: "completed",
+      },
+      { type: "text", data: "ans" },
+      { type: "text", data: "wer" },
+      {
+        type: "usage",
+        stopReason: "end_turn",
+        usage: { input_tokens: 10, output_tokens: 5 },
+      },
+      {
+        type: "end",
+        stopReason: "end_turn",
+        sessionId: "session-1",
+        total_cost_usd: 0.42,
+        usage: {
+          input_tokens: 10,
+          output_tokens: 5,
+          cache_read_input_tokens: 2,
+        },
+      },
+    ]),
   );
   assert.equal(result.outcome, "succeeded");
   assert.equal(result.text, "answer");
+  assert.equal(result.usage.costUsd, 0.42);
+  assert.equal(result.usage.cacheReadTokens, 2);
+  assert.equal(result.nativeId, "session-1");
+  assert.ok(
+    events.some(
+      (event) =>
+        event.type === "progress" &&
+        event.category === "tool" &&
+        event.text === "Read (read_file) · in_progress",
+    ),
+  );
+  assert.ok(
+    events.some(
+      (event) =>
+        event.type === "progress" &&
+        event.category === "tool" &&
+        event.text === "Read (read_file) · completed",
+    ),
+  );
+});
+test("a fast non-zero CLI exit keeps its classified failure instead of protocol_error", async (t) => {
+  const { result } = await run(
+    t,
+    "codex",
+    `process.stderr.write("unauthorized token\\n"); process.exit(1);`,
+  );
+  assert.equal(result.outcome, "failed");
+  assert.equal(result.error.code, "cli_exit");
+  assert.match(result.error.message, /Authentication failed/);
+});
+test("native requested configuration reports the requested effort", async (t) => {
+  const { events } = await run(
+    t,
+    "codex",
+    emit([
+      { type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1 } },
+    ]),
+    { effort: "high" },
+  );
+  const configuration = events.find((event) => event.type === "configuration");
+  assert.equal(configuration?.evidence, "requested");
+  assert.equal(configuration?.effort, "high");
 });
 test("Pi uses RPC acceptance, agent_settled and authoritative session totals", async (t) => {
   const script = `const rl=require('node:readline').createInterface({input:process.stdin});const send=x=>console.log(JSON.stringify(x));rl.on('line',line=>{const q=JSON.parse(line);if(q.type==='get_state')send({type:'response',id:q.id,command:q.type,success:true,data:{model:{id:'chosen',provider:'test'}}});if(q.type==='prompt'){send({type:'response',id:q.id,command:q.type,success:true,data:{disposition:'started'}});send({type:'message_update',assistantMessageEvent:{type:'text_delta',delta:'interim'}});send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:'final'}],usage:{input:2,output:3,cost:{total:.1}}}});send({type:'agent_end'});setTimeout(()=>send({type:'agent_settled'}),20);}if(q.type==='get_session_stats')send({type:'response',id:q.id,command:q.type,success:true,data:{tokens:{input:4,output:6},cost:.2}});});`;
