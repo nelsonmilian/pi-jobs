@@ -76,7 +76,7 @@ export default function register(pi) { jobs(pi); }
 
 1. `pi list` prints `User packages:` with each stored source and the path it resolves to. Discovered directories do not appear there; check the directory instead. A failed install leaves no entry behind.
 2. Start Pi and run `/reload`, or restart Pi.
-3. Run `/jobs`. The inspection panel opens with the job actions.
+3. Run `/jobs side` on a terminal at least 140 columns wide to toggle the persistent jobs board.
 4. Run `/skill:jobs` to load the bundled [jobs skill](skills/jobs/SKILL.md) explicitly. The tool description tells the agent to read it before delegating, so an explicit load is rarely needed.
 5. Call the tool with `{"action":"backends"}`. It reports backend profiles. It does not prove a native CLI is installed, logged in, or able to run a job.
 
@@ -104,7 +104,7 @@ pi update --extensions                          # every installed package
 pi remove git:github.com/nelsonmilian/pi-jobs   # alias: pi uninstall
 ```
 
-Pass the same source string you installed, and add `-l` for a project entry. `pi remove` deletes the settings entry, and for a git source it also removes the cloned checkout under Pi's package directory. Job history stays under Pi's configured agent directory (`getAgentDir()`, normally `~/.pi/agent`) in `workers/`, `advisors/`, and `job-locks/`. Delete those directories to clear prompts, logs, and reports.
+Pass the same source string you installed, and add `-l` for a project entry. `pi remove` deletes the settings entry, and for a git source it also removes the cloned checkout under Pi's package directory. Job history stays under Pi's configured agent directory (`getAgentDir()`, normally `~/.pi/agent`) in `workers/` and `job-locks/`. Delete those directories to clear prompts, logs, and reports.
 
 ### One copy at a time
 
@@ -112,9 +112,11 @@ Pi identifies an npm package by name, a git package by repository URL without th
 
 ## Use
 
-`/jobs` opens the inspection panel. `/worker` lists write-capable jobs and `/advisor` lists read-only ones, following the recorded `kind`, so a Codex workspace job appears under `/worker`; the `jobs` tool replaces the separate `worker` and `advisor` tools. The panel draws a filled card over the transcript: `j`/`k` move, `Enter` shows or hides the selected report, `w`/`a`/`b` filter by kind, `s` toggles session scope, and `Esc` closes. Reading a report with `status` counts as read the same way `wait` does, so a job whose results were all shown sends no completion pointer. A report cut at `maxChars` names the result ids it dropped, and unread results come first on the next read. Rows are colored by outcome and the selected row keeps a `▸` gutter, so selection survives a monochrome terminal. The running clock belongs to the live board above the editor; a saved report prints elapsed time only once a run settles.
+`jobs` tool calls render as rich conversation cards. A card shows the job status, task, backend, elapsed time, cost, active progress, result summaries, workspace changes, report path, and action-log path. Expanded cards add more result detail and the log-search call. Completion notifications also render as custom cards and trigger the agent with a short pointer containing the report path and action-log search hint. Report and log bodies stay out of the main agent context unless the agent calls `wait`, `status`, or `log`.
 
-`/jobs side` toggles a persistent board pinned to the right edge: status mark, short name, and cost per job, newest first. It never takes the keyboard and never reports a wait, so you keep typing. It is read-only; interaction stays in `/jobs`. Pi overlays cover text instead of reflowing it, so the board hides the rightmost columns of whatever is behind it. It draws itself only on terminals at least 140 columns wide, and the same command hides it again.
+Reading a report with `status` counts as read the same way `wait` does, so a job whose results were all shown sends no completion pointer. A report cut at `maxChars` names the result ids it dropped, and unread results come first on the next read.
+
+`/jobs side` toggles a persistent board pinned to the right edge: status mark, short name, and cost per job, newest first. It never takes the keyboard and never reports a wait, so you keep typing. The conversation cards and the `jobs` tool provide detail and actions. Pi overlays cover text instead of reflowing it, so the board hides the rightmost columns of whatever is behind it. It draws itself only on terminals at least 140 columns wide, and the same command hides it again. The `/jobs` command no longer opens a separate panel; `/jobs side` toggles the board and other arguments show a hint.
 
 Start a read-only project review with Pi:
 
@@ -140,7 +142,7 @@ Collect the report using the returned ID:
 {"action":"wait","jobId":"<returned job ID>","waitTimeoutMs":20000}
 ```
 
-Other actions are `backends`, `status`, `log`, and `stop`. `backends` describes profiles; it does not discover account-specific model lists or prove login availability. Model output is a claim: inspect actual diffs and validation before integrating results.
+Other actions are `backends`, `status`, `log`, and `stop`. `backends` describes profiles; it does not discover account-specific model lists or prove login availability. `log` returns a byte window with `since` and `maxBytes`, or searches the per-job action log with `query`; matches include line numbers. Completion pointers include the job id, status, report path, and action-log path. The action log records progress items and the final result; full native CLI transcripts are not stored. Model output is a claim: inspect actual diffs and validation before integrating results.
 
 ## Options
 
@@ -151,12 +153,13 @@ Other actions are `backends`, `status`, `log`, and `stop`. `backends` describes 
 | `mode` | `workspace` reads the current project; `research` uses restricted native web tools in private scratch space. |
 | `write` | Default false. Enables edits and commands; requires exactly one backend. |
 | `refs` | Additional files/directories to inspect, without granting writes. |
-| `writeRoots` | Additional authorized roots; requires `write:true`. The native CLI matches these paths literally and does not resolve symlinks, so pass the canonical path: `/private/tmp/...` on macOS, not `/tmp/...`. A root that does not match the path the worker writes to denies the write. Grok currently supports only its current workspace and rejects additional roots. |
+| `writeRoots` | Additional authorized roots; requires `write:true`. The native CLI matches these paths literally and does not resolve symlinks, so pass the canonical path: `/private/tmp/...` on macOS, not `/tmp/...`. A root that does not match the path the job writes to denies the write. Grok currently supports only its current workspace and rejects additional roots. |
 | `transcript` | Opt-in access to the parent session transcript file in workspace mode. |
 | `model`, `reasoning` | Strings or maps keyed by backend. Supported values depend on the CLI/model. |
 | `timeoutMs` | Per-run execution deadline in milliseconds. Pi: default 600000, max 3600000. Native: default 180000, max 300000. |
 | `waitTimeoutMs` | Caller wait budget. On `start`, optionally waits inline; separate `wait` defaults to 20000. |
 | `notify` | `brief` sends a completion pointer; `none` stays silent. `full` is a deprecated alias for brief. |
+| `query` | With `action:"log"`, searches the job action log for a case-insensitive substring and returns matching lines. |
 
 Mode defaults to workspace for Pi or workspace inputs; otherwise native-only jobs default to research. Research accepts task/context, without refs, transcript, or writes. Workspace jobs use the parent cwd; there is no per-job `cwd` field. Read-only jobs can fan out. Overlapping write jobs conflict rather than race.
 
@@ -202,7 +205,7 @@ Consumer plans can have different data-use and automation rules from API or comm
 
 Pi writers use tool restrictions and workspace leases, not an OS sandbox for bash. Leases coordinate participating jobs; external editors remain possible. Cleanup covers owned process groups, not descendants that deliberately escape them. Interrupted writer launches and unconfirmed cleanup leave leases quarantined for inspection.
 
-History is stored under Pi's configured agent directory (`getAgentDir()`, normally `~/.pi/agent`), in `workers/`, `advisors/`, and `job-locks/`. Job prompts, answers, logs, file paths and observations can be sensitive. Never commit runtime state or credentials. Records written by an earlier build are read forward: the pointer and persistence fields are upgraded on read. An older build reading a record from this build still reads it, and shows the pointer state without its reason.
+History is stored under Pi's configured agent directory (`getAgentDir()`, normally `~/.pi/agent`), in `workers/` and `job-locks/`. Job prompts, answers, logs, file paths and observations can be sensitive. Never commit runtime state or credentials. Records written by an earlier build are read forward: the pointer and persistence fields are upgraded on read. An older build reading a record from this build still reads it, and shows the pointer state without its reason.
 
 A quarantined lease stays until you clear it. When a writer cannot confirm process cleanup the job reports `write lease remains quarantined` and its workspace stays closed to other writers, because a child that was never recorded may still be editing. Confirm no process from that job is running, then remove `<agentDir>/job-locks/<job-id>.json` to release it.
 

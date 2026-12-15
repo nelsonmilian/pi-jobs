@@ -24,8 +24,8 @@ test("installed Pi loader exposes one jobs tool with all execution backends", as
     extension.tools.has("jobs"),
   );
   assert.ok(extension.commands.has("jobs"));
-  assert.ok(extension.commands.has("worker"));
-  assert.ok(extension.commands.has("advisor"));
+  assert.equal(extension.commands.has("worker"), false);
+  assert.equal(extension.commands.has("advisor"), false);
   const names = [...extension.handlers.keys()];
   assert.ok(names.includes("session_start"));
   assert.ok(names.includes("session_shutdown"));

@@ -39,7 +39,7 @@ export function checkSelection(
   if (value === undefined) return undefined;
   if (typeof value !== "string" || !selectionToken.test(value)) {
     throw new Error(
-      `Invalid advisor selection: ${field} must be an identifier (letters, digits, . _ : @ / + -), not a flag or path.`,
+      `Invalid selection: ${field} must be an identifier (letters, digits, . _ : @ / + -), not a flag or path.`,
     );
   }
   return value;

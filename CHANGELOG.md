@@ -4,10 +4,12 @@
 
 ### Changed
 
+- Completion pointers now name the job report, action-log path, and log-search call. `jobs` action `log` accepts `query` for case-insensitive, line-numbered searches of the per-job action log; `maxChars` bounds the returned matches.
+- Removed the legacy advisor and worker compatibility surface: the separate inspection commands, panel filters, request and snapshot fields, kind split, and advisor storage path. An advisor is a layer to build on top of `jobs`, not a job type inside it.
 - Workspace writes are admitted from the validated floor up to a per-backend cap instead of exact release equality, so an ordinary CLI update no longer disables writes. Ranges are floor inclusive and cap exclusive: Pi `>=1.5.0 <2.0.0`, Codex `>=0.167.0 <0.178.0`, Claude Code `>=2.1.319 <3.0.0`, Grok `>=1.0.70 <2.0.0`, Antigravity `>=1.4.12 <2.0.0`.
 - The capability probe now checks every flag the adapters invoke, not only the core restriction flags, so a renamed flag is refused before a job runs.
 - The runtime is split into `prepareWorkspace`, `executeRun`, `finalizeJob`, and a short `drive` loop. Settled jobs leave the live map after they are read and their completion pointer is terminal; the store remains the source for history, reports, and later reads.
-- Type boundaries are tightened across the runtime and adapters. `advisor-support` is now TypeScript, backend IDs and job statuses are closed unions, CLI protocol records and persisted/lease records pass runtime guards, `JobSnapshot.runs` is backend-keyed, and `tsconfig` enables `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, and `noImplicitReturns`.
+- Type boundaries are tightened across the runtime and adapters. `cli-support` is now TypeScript, backend IDs and job statuses are closed unions, CLI protocol records and persisted/lease records pass runtime guards, `JobSnapshot.runs` is backend-keyed, and `tsconfig` enables `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, and `noImplicitReturns`.
 - Grok child jobs disable the Codex-imported sources and session discovery alongside the Cursor and Claude sources.
 - Documented provider terms and account boundaries for Codex, Claude Code, Grok, and Antigravity. The extension invokes unmodified CLIs through supported headless interfaces and leaves authentication, billing, and data terms with the account that signs in to each CLI. The README records consumer versus commercial/API terms, Antigravity's Interactions recording, and the prohibition on reselling or intermediating access for other users.
 - A build above the cap can be admitted on purpose with `PI_JOBS_UNTESTED_WRITE=1`. The job result then carries a warning naming that build, so the exception stays visible in the record.
@@ -16,7 +18,7 @@
 - `JobSnapshot.phase` and the per-run view phases are projections of run state, derived by `jobPhase()` in `machine.ts` and written once by `project()` in `runtime.ts`. Five call sites used to assign the job phase by hand and stored the run phase twice, once in the run state and once in the view.
 - The CLI layer moved from one 848-line `src/adapters.ts` into `src/adapters/`: `probe.ts` for capability detection, `write-gate.ts` for the validated version range, `prepare.ts` for argv and sandbox settings, `protocol.ts` for the stream-JSON run, `index.ts` for wiring. `src/adapters.ts` remains as the barrel every caller imports, so no import site changed and nothing moved twice.
 - `birthIdentity` moved to `process.ts` beside `pidAlive`, and the lease code to a new `src/leases.ts`. `workspace.ts` re-exports both so its old path still loads, which the lease race test needs because it spawns a subprocess against that file.
-- The one-shot advisor layer is gone: `parseResponse`, `normalizeJobId`, `deriveQuestion`, `DEFAULT_PROVIDERS`, `MIN_SENSIBLE_TIMEOUT`, `validateSelectionFields`, `prepareStart`, `notesBlock` and the unused `providers` list. No module under `src/` imported any of them; `src/advisor-support` now holds only what the adapters call.
+- The one-shot compatibility layer is gone. `src/cli-support` now holds only the CLI command builders, selection validation, diagnostics, and redaction that the adapters call.
 
 ### Fixed
 
@@ -28,20 +30,16 @@
 - A job recovered from a dead owner records an end time and marks its pointer suppressed. It used to settle with no end time, so it showed no elapsed time, and kept a pending notification nothing could ever send.
 - A quarantined write lease no longer keeps a stale `launching` flag, and quarantining a lease that was already released no longer writes the file back into existence. The refusal to reclaim a quarantined lease automatically is unchanged on purpose: cleanup that could not be confirmed means the recorded child set may be incomplete, so an operator clears it by removing `<agentDir>/job-locks/<job-id>.json` once nothing from that job is writing.
 - A pointer that failed to queue now records why, taken from the host error and capped at 200 characters. The state used to carry one fixed sentence in a separate field that any reader could set on any state.
-- Tests: 102 automated cases. Added regression coverage for finalization reconciliation, guarded completion-pointer transitions, malformed pointer/persistence records, malformed lease records, and pruning read settled jobs while preserving historical snapshots.
+- Tests: 100 automated cases. Added regression coverage for finalization reconciliation, guarded completion-pointer transitions, malformed pointer/persistence records, malformed lease records, and pruning read settled jobs while preserving historical snapshots.
 
 ### Interface
 
-- `/jobs side` toggles a persistent board anchored to the right edge: one row per job with a status mark, short name, and cost, newest first. It opens with `nonCapturing`, so the editor keeps the keyboard, and it omits the `blocked` option, so pi reports no wait on its account. It is read-only; the `/jobs` panel still does the interaction. It draws only on terminals 140 columns or wider.
-- `/worker` and `/advisor` filter on the recorded kind, which means write-capable and read-only. They used to filter on which CLI ran the job, so a Codex workspace job was hidden from `/worker` and shown under `/advisor`, and a Pi plus Codex fan-out appeared under both. An unknown filter string no longer type-checks.
+- `/jobs side` toggles a persistent board anchored to the right edge: one row per job with a status mark, short name, and cost, newest first. It opens with `nonCapturing`, so the editor keeps the keyboard, and it omits the `blocked` option, so pi reports no wait on its account. The conversation cards and the `jobs` tool provide detail and actions. It draws only on terminals 140 columns or wider.
+- The interactive `/jobs` overlay panel and its shortcuts are removed. `/jobs side` toggles the persistent board; other arguments show a hint. Tool calls and completion notices render as rich conversation cards with status, task, backend, elapsed time, cost, progress, result summaries, workspace changes, and report/log paths. Completion notices are custom messages that still trigger the agent. Jobs use one storage directory and `mode` distinguishes workspace from research.
 - `status` with a `jobId` acknowledges the results it returns, the way `wait` does. Reading a report no longer leaves a completion pointer armed.
 - One `unreadResults()` helper backs the board visibility, the acknowledge path, and the notification timer. Those three used to write the same predicate differently.
 - Sidebar rows read without color: `✓` completed, `✗` failed, `~` partial, `-` cancelled, and `R`/`P`/`S`/`F` for running, preparing, stopping, and finalizing.
-- The `/jobs` panel draws a filled card instead of bare lines over the transcript. Rows sit on `customMessageBg`, the selected row on `selectedBg` in bold, and each row keeps a `▸` gutter so selection survives a terminal without color or bold.
-- The list opens compact and `Enter` toggles the report for the selected job. Previously `Enter` closed the panel while the header advertised only `Esc`, and the report always filled the panel.
 - Elapsed time prints only once a run settles, so a frozen tool result no longer shows a clock the live board contradicts seconds later. The live board keeps timing running jobs.
-- CLI text containing tabs no longer breaks panel width; tabs become spaces and newlines survive.
-- Added tests cover panel and sidebar content, padding, theme tokens, overlay placement, and key bindings, driven through the real overlay factories with a stub theme.
 
 ### Validation
 
@@ -65,7 +63,7 @@ First release of the standalone package.
 ### Package
 
 - Extract the jobs extension into a standalone Pi package with a bundled usage skill.
-- Replace the separate `worker` and `advisor` tools with `jobs`. `/worker` and `/advisor` remain filters of the shared `/jobs` panel.
+- Replace the separate legacy tools with `jobs`.
 - Declare both resources in the package manifest: `pi.extensions` lists `./index.ts` and `pi.skills` lists `./skills`. The manifest is the only route to the bundled skill, so a settings filter of `skills: []` or `extensions: []` disables that resource on its own. Load the skill on demand with `/skill:jobs`.
 - Document the install paths: a pinned git ref, a one-session `-e` trial, project-local `-l`, a local clone, and a discovered directory. Include verify, update, remove, and partial resource loading.
 - Record what each install path does: a discovered directory contributes extensions only, so its skill needs a link or copy under `~/.pi/agent/skills`; `pi remove` deletes the settings entry and, for a git source, the cloned checkout; a configured ref stays pinned across updates; a discovered-directory copy carries `.git` and `node_modules`.

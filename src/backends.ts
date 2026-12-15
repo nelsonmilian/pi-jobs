@@ -1,5 +1,5 @@
 import { isBackend, type Backend, type JobRequest } from "./types.ts";
-import { checkSelection } from "./advisor-support.ts";
+import { checkSelection } from "./cli-support.ts";
 
 /** Executors are distinct from the model providers configured inside Pi. */
 export const backendCatalog = [
@@ -96,19 +96,9 @@ export function resolveBackends(values: readonly string[] = ["pi"]): Backend[] {
 /** Validate policy before admission, including direct runtime callers. */
 export function normalizeRequest(
   input: JobRequest,
-): JobRequest & {
-  kind: "worker" | "advisor";
-  backends: Backend[];
-  mode: "workspace" | "research";
-} {
+): JobRequest & { backends: Backend[]; mode: "workspace" | "research" } {
   const request = structuredClone(input);
-  // Internal compatibility for existing callers and regression fixtures; the public tool only uses backends.
-  const backends = resolveBackends(
-    request.backends ??
-      (request.kind === "advisor"
-        ? (request.providers ?? ["codex", "claude"])
-        : ["pi"]),
-  );
+  const backends = resolveBackends(request.backends ?? ["pi"]);
   const hasPi = backends.includes("pi");
   const needsWorkspace = !!(
     request.write ||
@@ -151,10 +141,5 @@ export function normalizeRequest(
       } else checkSelection(selected, field);
     }
   }
-  return {
-    ...request,
-    mode,
-    kind: mode === "workspace" ? "worker" : "advisor",
-    backends,
-  };
+  return { ...request, mode, backends };
 }

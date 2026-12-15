@@ -35,7 +35,6 @@ const newRuntime = async (t, root) => {
 };
 
 const request = (root) => ({
-  kind: "worker",
   task: "platform guard",
   cwd: root,
   notify: "none",

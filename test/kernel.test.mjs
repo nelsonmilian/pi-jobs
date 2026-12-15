@@ -195,14 +195,12 @@ test("job returns preparing immediately, excludes writers, and waits through fin
   });
   t.after(() => runtime.shutdown());
   const a = runtime.submit({
-    kind: "worker",
     task: "test",
     cwd: root,
     write: true,
     notify: "none",
   });
   const b = runtime.submit({
-    kind: "worker",
     task: "test",
     cwd: root,
     write: true,
@@ -256,7 +254,6 @@ test("aborting one waiter preserves other waiters and execution", async (t) => {
   });
   t.after(() => runtime.shutdown());
   const job = runtime.submit({
-    kind: "worker",
     task: "test",
     cwd: root,
     notify: "none",
@@ -288,7 +285,6 @@ test("cancellation during preparation prevents backend launch", async (t) => {
   });
   t.after(() => runtime.shutdown());
   const job = runtime.submit({
-    kind: "worker",
     task: "test",
     cwd: root,
     notify: "none",
@@ -320,7 +316,7 @@ test("notification receipts are independent of queuing and failed sends", async 
     },
   });
   t.after(() => runtime.shutdown());
-  const job = runtime.submit({ kind: "worker", task: "test", cwd: root });
+  const job = runtime.submit({ task: "test", cwd: root });
   const done = await runtime.wait(job.id, 1000);
   runtime.acknowledge(
     job.id,
@@ -360,7 +356,6 @@ test("native finish wins a later stop while its process is still closing", async
   });
   t.after(() => runtime.shutdown());
   const job = runtime.submit({
-    kind: "worker",
     task: "test",
     cwd: root,
     notify: "none",
@@ -403,7 +398,8 @@ test("provider deadlines are independent and completed results are immutable", a
   });
   t.after(() => runtime.shutdown());
   const job = runtime.submit({
-    kind: "advisor",
+    backends: ["codex", "claude"],
+    mode: "research",
     task: "test",
     cwd: root,
     timeoutMs: 150,
@@ -446,7 +442,7 @@ test("read receipts after a queued pointer never turn queuing into read state", 
     },
   });
   t.after(() => runtime.shutdown());
-  const job = runtime.submit({ kind: "worker", task: "test", cwd: root });
+  const job = runtime.submit({ task: "test", cwd: root });
   const done = await runtime.wait(job.id, 1000);
   await pause(80);
   runtime.acknowledge(
@@ -484,7 +480,7 @@ test("host delivery rejection is visible and is not retried", async (t) => {
     },
   });
   t.after(() => runtime.shutdown());
-  const job = runtime.submit({ kind: "worker", task: "test", cwd: root });
+  const job = runtime.submit({ task: "test", cwd: root });
   await runtime.wait(job.id, 1000);
   await pause(120);
   assert.deepEqual(runtime.snapshot(job.id).notification, {
@@ -527,7 +523,6 @@ test("workspace baseline precedes the first edit and unconfirmed cleanup quarant
   });
   t.after(() => runtime.shutdown());
   const job = runtime.submit({
-    kind: "worker",
     task: "test",
     cwd: workspace,
     write: true,
@@ -607,7 +602,6 @@ test("a failed report write still resolves waiters and foreign control is reject
     throw Error("disk full");
   };
   const job = runtime.submit({
-    kind: "worker",
     task: "test",
     cwd: root,
     notify: "none",
@@ -640,7 +634,6 @@ test("a throwing progress subscriber cannot strand an admitted job", async (t) =
   });
   t.after(() => runtime.shutdown());
   const job = runtime.submit({
-    kind: "worker",
     task: "test",
     cwd: root,
     notify: "none",
@@ -726,7 +719,6 @@ test("foreign readers use a committed report when terminal metadata could not be
   });
   t.after(() => owner.shutdown());
   const job = owner.submit({
-    kind: "worker",
     task: "test",
     cwd: root,
     notify: "none",
@@ -761,7 +753,6 @@ test("a settled read job leaves the live map but remains available from the stor
   });
   t.after(() => runtime.shutdown());
   const job = runtime.submit({
-    kind: "worker",
     task: "test",
     cwd: root,
     notify: "none",
@@ -798,7 +789,6 @@ test("late adapter events cannot revise a settled snapshot", async (t) => {
   });
   t.after(() => owner.shutdown());
   const job = owner.submit({
-    kind: "worker",
     task: "test",
     cwd: root,
     notify: "none",

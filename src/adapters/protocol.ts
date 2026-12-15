@@ -1,6 +1,6 @@
 import { supervise } from "../process.ts";
 import type { SupervisedProcess } from "../process.ts";
-import { command, diagnostic, redact } from "../advisor-support.ts";
+import { command, diagnostic, redact } from "../cli-support.ts";
 import type { Backend, Outcome, RunContext, RunEvent, RunResult, RunSpec, UsageTotals } from "../types.ts";
 import { isRecord, failed, usage, textContent } from "./shared.ts";
 import type { Prepared } from "./prepare.ts";

@@ -33,7 +33,6 @@ test("a recovered job settles with an end time and no pointer stuck pending", ()
     seed(root, "j-dead-1", {
       schemaVersion: 2,
       id: "j-dead-1",
-      kind: "worker",
       backends: ["pi"],
       providers: ["pi"],
       phase: "running",
@@ -87,7 +86,6 @@ test("the recovered end time is the recorded start when no end was written", () 
     seed(root, "j-dead-2", {
       schemaVersion: 2,
       id: "j-dead-2",
-      kind: "worker",
       backends: ["pi"],
       providers: ["pi"],
       phase: "preparing",
@@ -123,7 +121,6 @@ test("a record written before the pointer carried a reason still reads", () => {
   const settled = (id, extra) => ({
     schemaVersion: 2,
     id,
-    kind: "worker",
     backends: ["pi"],
     providers: ["pi"],
     phase: "settled",
@@ -167,7 +164,6 @@ test("malformed pointer and persistence objects are normalized instead of truste
     seed(root, "j-bad-fields", {
       schemaVersion: 2,
       id: "j-bad-fields",
-      kind: "worker",
       backends: ["pi"],
       providers: ["pi"],
       phase: "settled",
@@ -193,6 +189,29 @@ test("malformed pointer and persistence objects are normalized instead of truste
       error: "Completion pointer could not be queued.",
     });
     assert.deepEqual(job.persistence, { failed: "unknown" });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("action log search is case-insensitive, line-numbered, and bounded", () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-jobs-store-"));
+  try {
+    const store = new JobStore(root);
+    const paths = store.paths("j-search");
+    writeFileSync(
+      paths.logPath,
+      "[codex] tool\nThe Timeout happened here\n[claude] timeout again\n",
+    );
+    const found = store.searchLog({ id: "j-search" }, "timeout", 400);
+    assert.equal(found.matches, 2);
+    assert.match(found.text, /2: .*Timeout/);
+    assert.match(found.text, /3: .*timeout/);
+    assert.equal(found.truncated, false);
+    const bounded = store.searchLog({ id: "j-search" }, "timeout", 80);
+    assert.equal(bounded.truncated, true);
+    assert.match(bounded.text, /more matches/);
+    assert.match(store.searchLog({ id: "j-missing" }, "x").text, /No action log found/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

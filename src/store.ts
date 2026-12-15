@@ -158,7 +158,6 @@ const upgradeFields = (record: Record<string, unknown>) => {
 const looksLikeSnapshot = (record: Record<string, unknown>): boolean =>
   record.schemaVersion === 2 &&
   typeof record.id === "string" &&
-  (record.kind === "worker" || record.kind === "advisor") &&
   isPhase(record.phase) &&
   isJobStatus(record.status) &&
   (record.outcome === undefined || isOutcome(record.outcome)) &&
@@ -172,8 +171,6 @@ const looksLikeSnapshot = (record: Record<string, unknown>): boolean =>
   typeof record.task === "string" &&
   Array.isArray(record.backends) &&
   record.backends.every(isBackend) &&
-  (record.providers === undefined ||
-    (Array.isArray(record.providers) && record.providers.every(isBackend))) &&
   typeof record.logPath === "string" &&
   typeof record.reportPath === "string";
 
@@ -194,14 +191,15 @@ export class JobStore {
   constructor(root: string) {
     this.root = root;
   }
-  directory(kind: "worker" | "advisor") {
-    const path = join(this.root, kind === "worker" ? "workers" : "advisors");
+  /** One job directory. The historical `workers/` name keeps existing records readable. */
+  directory() {
+    const path = join(this.root, "workers");
     mkdirSync(path, { recursive: true, mode: 0o700 });
     chmodSync(path, 0o700);
     return path;
   }
-  paths(kind: "worker" | "advisor", id: string) {
-    const dir = this.directory(kind);
+  paths(id: string) {
+    const dir = this.directory();
     validId(id);
     return {
       logPath: join(dir, `${id}.log`),
@@ -210,7 +208,7 @@ export class JobStore {
     };
   }
   save(job: JobSnapshot) {
-    atomicJson(this.paths(job.kind, job.id).metaPath, job);
+    atomicJson(this.paths(job.id).metaPath, job);
   }
   report(job: JobSnapshot) {
     atomicJson(job.reportPath, job);
@@ -220,123 +218,128 @@ export class JobStore {
   }
   read(id: string): JobSnapshot | undefined {
     validId(id);
-    for (const kind of ["worker", "advisor"] as const) {
-      try {
-        const parsed: unknown = JSON.parse(
-          readFileSync(this.paths(kind, id).metaPath, "utf8"),
-        );
-        if (!isRecord(parsed) || parsed.id !== id) continue;
-        if (parsed.schemaVersion === 2) {
-          upgradeFields(parsed);
-          parsed.backends ??=
-            parsed.providers ?? (kind === "worker" ? ["pi"] : []);
-          parsed.task ??= "";
-          if (!looksLikeSnapshot(parsed)) continue;
-          const record = parsed as unknown as JobSnapshot;
-          if (record.phase !== "settled") {
-            try {
-              const reportRaw: unknown = JSON.parse(
-                readFileSync(this.paths(kind, id).reportPath, "utf8"),
-              );
-              if (
-                isRecord(reportRaw) &&
-                reportRaw.schemaVersion === 2 &&
-                reportRaw.id === id &&
-                reportRaw.epoch === record.epoch &&
-                reportRaw.phase === "settled"
-              ) {
-                upgradeFields(reportRaw);
-                reportRaw.backends ??=
-                  reportRaw.providers ?? record.backends;
-                if (looksLikeSnapshot(reportRaw))
-                  return reportRaw as unknown as JobSnapshot;
-              }
-            } catch {
-              /* No committed final report yet. */
-            }
-          }
-          const alive = pidAlive(record.pid),
-            birth =
-              record.phase !== "settled" && alive
-                ? birthIdentity(record.pid)
-                : "";
-          if (
-            record.phase !== "settled" &&
-            (!alive ||
-              (record.ownerBirth &&
-                birth &&
-                birth !== record.ownerBirth))
-          ) {
-            record.phase = "settled";
-            record.status = "interrupted";
-            record.outcome = "interrupted";
-            // A settled record with no end time hides its elapsed time, and a pointer
-            // still pending can never fire now that its owner is gone.
-            record.finishedAt ??= record.startedAt ?? Date.now();
+    try {
+      const paths = this.paths(id);
+      const parsed: unknown = JSON.parse(readFileSync(paths.metaPath, "utf8"));
+      if (!isRecord(parsed) || parsed.id !== id) return undefined;
+      if (parsed.schemaVersion === 2) {
+        upgradeFields(parsed);
+        const backends = parsed.backends ?? parsed.providers;
+        parsed.backends =
+          Array.isArray(backends) && backends.every(isBackend)
+            ? backends
+            : ["pi"];
+        parsed.task ??= "";
+        if (!looksLikeSnapshot(parsed)) return undefined;
+        const record = parsed as unknown as JobSnapshot;
+        if (record.phase !== "settled") {
+          try {
+            const reportRaw: unknown = JSON.parse(
+              readFileSync(paths.reportPath, "utf8"),
+            );
             if (
-              record.notification.state === "pending" ||
-              record.notification.state === "sending"
-            )
-              record.notification = transitionNotification(
-                record.notification,
-                { type: "suppress", reason: "owner_gone" },
-              );
-            record.notes = [
-              ...(record.notes ?? []),
-              "Owner process is gone. This is a read-only recovery view; no processes were signalled.",
-            ];
-          } else if (
-            record.phase !== "settled" &&
-            (!birth || !record.ownerBirth)
-          )
-            record.notes = [
-              ...(record.notes ?? []),
-              "Ownership unknown: process birth identity could not be verified.",
-            ];
-          return record;
+              isRecord(reportRaw) &&
+              reportRaw.schemaVersion === 2 &&
+              reportRaw.id === id &&
+              reportRaw.epoch === record.epoch &&
+              reportRaw.phase === "settled"
+            ) {
+              upgradeFields(reportRaw);
+              const reportBackends = reportRaw.backends ?? reportRaw.providers;
+              reportRaw.backends =
+                Array.isArray(reportBackends) &&
+                reportBackends.every(isBackend)
+                  ? reportBackends
+                  : record.backends;
+              if (looksLikeSnapshot(reportRaw))
+                return reportRaw as unknown as JobSnapshot;
+            }
+          } catch {
+            /* No committed final report yet. */
+          }
         }
-        // Legacy records remain read-only. Do not infer success from log prose.
-        return {
-          ...parsed,
-          kind,
-          backends: parsed.providers ?? (kind === "worker" ? ["pi"] : []),
-          phase:
-            parsed.status === "running" && typeof parsed.pid === "number" && pidAlive(parsed.pid)
-              ? "running"
-              : "settled",
-          results: [],
-          runs: {},
-          roots: Array.isArray(parsed.roots) ? parsed.roots : [],
-          readResultIds: [],
-          notification: { state: "disabled", reason: "legacy" },
-          persistence: upgradePersistence(parsed.persistence),
-          notes: [
-            "Legacy metadata; result and usage fields may be unavailable.",
-          ],
-          ...this.paths(kind, id),
-        } as unknown as JobSnapshot;
-      } catch {
-        /* Missing or corrupt historical metadata. */
+        const alive = pidAlive(record.pid),
+          birth =
+            record.phase !== "settled" && alive
+              ? birthIdentity(record.pid)
+              : "";
+        if (
+          record.phase !== "settled" &&
+          (!alive ||
+            (record.ownerBirth && birth && birth !== record.ownerBirth))
+        ) {
+          record.phase = "settled";
+          record.status = "interrupted";
+          record.outcome = "interrupted";
+          // A settled record with no end time hides its elapsed time, and a pointer
+          // still pending can never fire now that its owner is gone.
+          record.finishedAt ??= record.startedAt ?? Date.now();
+          if (
+            record.notification.state === "pending" ||
+            record.notification.state === "sending"
+          )
+            record.notification = transitionNotification(record.notification, {
+              type: "suppress",
+              reason: "owner_gone",
+            });
+          record.notes = [
+            ...(record.notes ?? []),
+            "Owner process is gone. This is a read-only recovery view; no processes were signalled.",
+          ];
+        } else if (
+          record.phase !== "settled" &&
+          (!birth || !record.ownerBirth)
+        )
+          record.notes = [
+            ...(record.notes ?? []),
+            "Ownership unknown: process birth identity could not be verified.",
+          ];
+        return record;
       }
+      // Legacy records remain read-only. Do not infer success from log prose.
+      const backends = parsed.backends ?? parsed.providers;
+      return {
+        ...parsed,
+        backends:
+          Array.isArray(backends) && backends.every(isBackend)
+            ? backends
+            : ["pi"],
+        phase:
+          parsed.status === "running" &&
+          typeof parsed.pid === "number" &&
+          pidAlive(parsed.pid)
+            ? "running"
+            : "settled",
+        results: [],
+        runs: {},
+        roots: Array.isArray(parsed.roots) ? parsed.roots : [],
+        readResultIds: [],
+        notification: { state: "disabled", reason: "legacy" },
+        persistence: upgradePersistence(parsed.persistence),
+        notes: [
+          "Legacy metadata; result and usage fields may be unavailable.",
+        ],
+        ...paths,
+      } as unknown as JobSnapshot;
+    } catch {
+      /* Missing or corrupt historical metadata. */
+      return undefined;
     }
-    return undefined;
   }
   list(): JobSnapshot[] {
     const files: Array<{ id: string; mtime: number }> = [];
-    for (const kind of ["worker", "advisor"] as const) {
-      try {
-        const dir = this.directory(kind);
-        for (const name of readdirSync(dir)) {
-          if (!name.endsWith(".meta.json")) continue;
-          try {
-            files.push({
-              id: name.slice(0, -10),
-              mtime: statSync(join(dir, name)).mtimeMs,
-            });
-          } catch {}
-        }
-      } catch {}
-    }
+    try {
+      const dir = this.directory();
+      for (const name of readdirSync(dir)) {
+        if (!name.endsWith(".meta.json")) continue;
+        try {
+          files.push({
+            id: name.slice(0, -10),
+            mtime: statSync(join(dir, name)).mtimeMs,
+          });
+        } catch {}
+      }
+    } catch {}
     return files
       .sort((a, b) => b.mtime - a.mtime)
       .slice(0, 160)
@@ -352,7 +355,7 @@ export class JobStore {
   log(job: JobSnapshot, since = 0, maxBytes = 8000) {
     let fd: number | undefined;
     try {
-      fd = openSync(this.paths(job.kind, job.id).logPath, "r");
+      fd = openSync(this.paths(job.id).logPath, "r");
       const size = fstatSync(fd).size,
         start = Math.min(size, Math.max(0, since));
       const buffer = Buffer.alloc(
@@ -366,6 +369,62 @@ export class JobStore {
       };
     } catch {
       return { text: "", next: since, size: 0 };
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
+  }
+  searchLog(job: JobSnapshot, query: string, maxChars = 8000) {
+    const needle = query.toLowerCase();
+    let fd: number | undefined;
+    try {
+      fd = openSync(this.paths(job.id).logPath, "r");
+      const size = fstatSync(fd).size;
+      const cap = 8 * 1024 * 1024;
+      const readSize = Math.min(size, cap);
+      const buffer = Buffer.alloc(readSize);
+      const count = readSize
+        ? readSync(fd, buffer, 0, readSize, 0)
+        : 0;
+      const lines = buffer.subarray(0, count).toString("utf8").split("\n");
+      const matches: Array<{ line: number; text: string }> = [];
+      for (let index = 0; index < lines.length; index++) {
+        const line = lines[index] ?? "";
+        const at = line.toLowerCase().indexOf(needle);
+        if (at < 0) continue;
+        const start = Math.max(0, at - 180);
+        const end = Math.min(line.length, at + needle.length + 300);
+        matches.push({
+          line: index + 1,
+          text: `${start > 0 ? "…" : ""}${line.slice(start, end)}${end < line.length ? "…" : ""}`,
+        });
+      }
+      let text =
+        `query ${JSON.stringify(query)} · ${matches.length} match${matches.length === 1 ? "" : "es"}` +
+        (size > cap ? " · searched first 8 MiB" : "");
+      let included = 0;
+      let truncated = size > cap;
+      for (const match of matches) {
+        const entry = `\n${match.line}: ${match.text}`;
+        if (text.length + entry.length > maxChars) {
+          truncated = true;
+          break;
+        }
+        text += entry;
+        included++;
+      }
+      if (matches.length > included)
+        text += `\n... ${matches.length - included} more matches; raise maxChars or narrow the query.`;
+      if (!matches.length)
+        text +=
+          "\nNo matching lines. The action log records progress items and the final result; full native CLI transcripts are not stored.";
+      return { text, matches: matches.length, size, truncated };
+    } catch {
+      return {
+        text: `No action log found for ${job.id}.`,
+        matches: 0,
+        size: 0,
+        truncated: false,
+      };
     } finally {
       if (fd !== undefined) closeSync(fd);
     }

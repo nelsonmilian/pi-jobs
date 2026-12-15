@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { command } from "../src/advisor-support.ts";
+import { command } from "../src/cli-support.ts";
 
 test("model and reasoning selections map to each CLI flag set", () => {
   const codex = command("codex", "q", {
@@ -48,7 +48,7 @@ test("model and reasoning selections map to each CLI flag set", () => {
   ]) {
     assert.throws(
       () => command("codex", "q", bad),
-      /Invalid advisor selection/,
+      /Invalid selection/,
     );
   }
 });

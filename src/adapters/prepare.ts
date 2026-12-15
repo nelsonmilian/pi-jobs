@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, isAbsolute } from "node:path";
 import type { ProcessPlan } from "../process.ts";
-import { command, checkSelection } from "../advisor-support.ts";
+import { command, checkSelection } from "../cli-support.ts";
 import type { RunSpec } from "../types.ts";
 import { executable } from "./probe.ts";
 
@@ -37,7 +37,7 @@ export async function prepareCLI(
       spec.model &&
       !/^[A-Za-z0-9][A-Za-z0-9._:@/+*-]{0,159}$/.test(spec.model)
     )
-      throw Error("Invalid worker model pattern.");
+      throw Error("Invalid Pi model pattern.");
     return {
       plan: {
         command: "pi",
@@ -62,7 +62,7 @@ export async function prepareCLI(
             : []),
         ],
         cwd: spec.cwd,
-        env: { ...env, PI_WORKER_ACTIVE: "1" },
+        env: { ...env, PI_JOBS_ACTIVE: "1" },
       },
       input: spec.prompt,
       cleanup: async () => {},
@@ -84,7 +84,7 @@ export async function prepareCLI(
     const childEnv: NodeJS.ProcessEnv = {
       ...env,
       PWD: runCwd,
-      PI_ADVISOR_ACTIVE: "1",
+      PI_JOBS_ACTIVE: "1",
     };
     for (const key of [
       "DBUS_SESSION_BUS_ADDRESS",

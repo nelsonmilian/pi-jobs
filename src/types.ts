@@ -137,15 +137,12 @@ export interface CliAdapter {
 }
 export interface JobRequest {
   mode?: "workspace" | "research" | undefined;
-  /** Compatibility for internal callers; jobs selects executors using backends. */
-  kind?: "worker" | "advisor" | undefined;
   backends?: Backend[] | undefined;
   cwd: string;
   task: string;
   name?: string | undefined;
   context?: string | undefined;
   refs?: string[] | undefined;
-  providers?: Backend[] | undefined;
   model?: string | Record<string, string> | undefined;
   reasoning?: string | Record<string, string> | undefined;
   write?: boolean | undefined;
@@ -192,11 +189,8 @@ export interface JobSnapshot {
   epoch: string;
   pid: number;
   ownerBirth: string;
-  kind: "worker" | "advisor";
   cwd: string;
   task: string;
-  question?: string;
-  providers: Backend[];
   backends: Backend[];
   phase: Phase;
   status: JobStatus;

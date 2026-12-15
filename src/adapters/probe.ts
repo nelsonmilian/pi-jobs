@@ -1,7 +1,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { supervise } from "../process.ts";
-import { command } from "../advisor-support.ts";
+import { command } from "../cli-support.ts";
 import type { AdapterProfile, Backend } from "../types.ts";
 import { failed } from "./shared.ts";
 

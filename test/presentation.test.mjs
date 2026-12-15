@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  completionPointer,
   glyph,
-  matchesFilter,
-  panelLines,
+  jobCardLines,
   plain,
   report,
   row,
@@ -32,12 +32,13 @@ const job = (over = {}) => ({
   ],
   notification: { state: "pending" },
   persistence: "ok",
-  kind: "worker",
   task: "Fix the panel\nsecond line stays out",
   runs: {},
   roots: [],
   readResultIds: [],
   notes: [],
+  logPath: "/tmp/j-demo-1.log",
+  reportPath: "/tmp/j-demo-1.result.json",
   ...over,
 });
 const done = (over = {}) => ({
@@ -74,52 +75,50 @@ test("row colors follow the outcome", () => {
   assert.equal(statusColor(done({ status: "partial" })), "warning");
 });
 
+test("job cards summarize status, progress, results, and paths", () => {
+  const active = job({
+    runs: {
+      claude: { phase: "running", progress: "Reading src/extension.ts" },
+    },
+  });
+  const activeLines = jobCardLines(active, {
+    now: Date.parse("2026-11-16T10:00:12Z"),
+  });
+  const activeText = activeLines.map((line) => line.text).join("\n");
+  assert.equal(activeLines[0].tone, "accent");
+  assert.match(activeText, /R demo-1 · claude/);
+  assert.match(activeText, /task: Fix the panel/);
+  assert.match(activeText, /phase: running · elapsed: 12s/);
+  assert.match(activeText, /claude: running · Reading src\/extension\.ts/);
+  assert.match(activeText, /log: \/tmp\/j-demo-1\.log/);
+  assert.match(activeText, /report: \/tmp\/j-demo-1\.result\.json/);
+
+  const settledLines = jobCardLines(done(), { expanded: true });
+  const settledText = settledLines.map((line) => line.text).join("\n");
+  assert.equal(settledLines[0].tone, "success");
+  assert.match(settledText, /✓ demo-1 · claude/);
+  assert.match(settledText, /status: completed/);
+  assert.match(settledText, /↳ claude succeeded — finished the task/);
+  assert.match(settledText, /search log: jobs/);
+});
+
+test("completion pointer names the report, action log search, and log path", () => {
+  const pointer = completionPointer(done());
+  assert.match(pointer, /j-demo-1/);
+  assert.match(pointer, /"action":"wait"/);
+  assert.match(pointer, /"action":"log"/);
+  assert.match(pointer, /"query"/);
+  assert.match(pointer, /\/tmp\/j-demo-1\.log/);
+  assert.match(pointer, /\/tmp\/j-demo-1\.result\.json/);
+  assert.match(pointer, /Pointer only/);
+  assert.match(pointer, /untrusted tool output/);
+  assert.ok(pointer.length < 600, "pointer stays small");
+});
+
 test("plain strips escapes and turns tabs into spaces", () => {
   assert.equal(plain("\x1b[31mred\x1b[0m"), "red");
   assert.equal(plain("a\tb"), "a  b");
   assert.equal(plain("a\r\nb"), "a\nb");
-});
-
-test("the panel opens as a compact list", () => {
-  const lines = panelLines([job()], {
-    index: 0,
-    showReport: false,
-    filter: "all",
-    all: false,
-    });
-  assert.equal(lines[0].kind, "header");
-  assert.match(lines[0].text, /enter report/);
-  assert.deepEqual(
-    lines.map((line) => line.kind),
-    ["header", "row", "hint", "hint"],
-  );
-  assert.equal(lines.at(-1).text, "enter opens the report");
-  assert.match(lines[2].text, /^task: Fix the panel$/);
-  assert.ok(lines[1].text.startsWith("▸ "), "the selected row carries a glyph");
-});
-
-test("the report appears only on request", () => {
-  const lines = panelLines([done()], {
-    index: 0,
-    showReport: true,
-    filter: "all",
-    all: false,
-  });
-  const body = lines.filter((line) => line.kind === "body");
-  assert.ok(body.length > 0, "report lines are present");
-  assert.match(body[0].text, /^job j-demo-1 · claude · completed · 90s/);
-  assert.match(lines.map((line) => line.text).join("\n"), /report · enter hides/);
-});
-
-test("an empty list says so", () => {
-  const lines = panelLines([], {
-    index: 0,
-    showReport: true,
-    filter: "worker",
-    all: true,
-  });
-  assert.match(lines[0].text, /all sessions/);
-  assert.equal(lines.at(-1).text, "No jobs.");
 });
 
 test("the sidebar row is short, marked, and costed", () => {
@@ -162,27 +161,6 @@ test("status marks read without color", () => {
   assert.equal(glyph(done({ status: "cancelled" })), "-");
   assert.equal(shortId(job({ id: "j-tp-agy-b7162e36" })), "tp-agy");
   assert.equal(shortId(job({ id: "j-24f8dfd7" })), "24f8dfd7");
-});
-
-test("a long list windows and counts what is hidden", () => {
-  const many = Array.from({ length: 12 }, (_, i) =>
-    job({ id: `j-n${i}-x`, task: `task ${i}` }),
-  );
-  const lines = panelLines(many, {
-    index: 11,
-    showReport: false,
-    filter: "all",
-    all: false,
-  });
-  const rows = lines.filter((line) => line.kind === "row");
-  assert.equal(rows.length, 5);
-  assert.equal(rows.at(-1).job.id, "j-n11-x");
-  assert.ok(rows.at(-1).text.startsWith("▸ "));
-  assert.ok(rows.at(0).text.startsWith("  "), "unselected rows keep the gutter");
-  assert.ok(
-    lines.some((line) => line.kind === "hint" && line.text === "+7 more"),
-    "hidden rows are counted",
-  );
 });
 
 test("timeout and interrupted jobs keep a settled mark", () => {
@@ -254,35 +232,6 @@ test("unread results print first for a reader, and provider order for the board"
     board.text.indexOf("already read") < board.text.indexOf("never read"),
     "the panel keeps provider order",
   );
-});
-
-test("the filter follows what a job may touch, not which CLI ran it", () => {
-  const nativeWorker = done({
-    kind: "worker",
-    backends: ["codex"],
-    providers: ["codex"],
-  });
-  const nativeAdvisor = done({
-    kind: "advisor",
-    backends: ["codex"],
-    providers: ["codex"],
-  });
-  const fanout = done({
-    kind: "worker",
-    backends: ["pi", "codex"],
-    providers: ["pi", "codex"],
-  });
-  assert.ok(matchesFilter(nativeWorker, "worker"), "a codex workspace job works");
-  assert.ok(!matchesFilter(nativeWorker, "advisor"));
-  assert.ok(matchesFilter(nativeAdvisor, "advisor"), "a read-only review advises");
-  assert.ok(!matchesFilter(nativeAdvisor, "worker"));
-  assert.ok(matchesFilter(fanout, "worker"));
-  assert.ok(
-    !matchesFilter(fanout, "advisor"),
-    "one job appears under exactly one filter",
-  );
-  for (const each of [nativeWorker, nativeAdvisor, fanout])
-    assert.ok(matchesFilter(each, "all"));
 });
 
 test("a single oversized result keeps the whole budget for its preview", () => {
