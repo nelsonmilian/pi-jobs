@@ -106,7 +106,7 @@ pi update --extensions                          # every installed package
 pi remove git:github.com/nelsonmilian/pi-jobs   # alias: pi uninstall
 ```
 
-Pass the same source string you installed, and add `-l` for a project entry. `pi remove` deletes the settings entry, and for a git source it also removes the cloned checkout under Pi's package directory. Job history stays under Pi's configured agent directory (`getAgentDir()`, normally `~/.pi/agent`) in `workers/` and `job-locks/`. Delete those directories to clear prompts, logs, and reports.
+Pass the same source string you installed, and add `-l` for a project entry. `pi remove` deletes the settings entry, and for a git source it also removes the cloned checkout under Pi's package directory. Job history stays under Pi's configured agent directory (`getAgentDir()`, normally `~/.pi/agent`) in `jobs/` and `job-locks/`. Delete those directories to clear prompts, logs, and reports.
 
 ### One copy at a time
 
@@ -208,7 +208,7 @@ Consumer plans can have different data-use and automation rules from API or comm
 
 Pi writers use tool restrictions and workspace leases, not an OS sandbox for bash. Leases coordinate participating jobs; external editors remain possible. Cleanup covers owned process groups, not descendants that deliberately escape them. Interrupted writer launches and unconfirmed cleanup leave leases quarantined for inspection.
 
-History is stored under Pi's configured agent directory (`getAgentDir()`, normally `~/.pi/agent`), in `workers/` and `job-locks/`. Job prompts, answers, logs, file paths and observations can be sensitive. Never commit runtime state or credentials. Records written by an earlier build are read forward: the pointer and persistence fields are upgraded on read. An older build reading a record from this build still reads it, and shows the pointer state without its reason.
+History is stored under Pi's configured agent directory (`getAgentDir()`, normally `~/.pi/agent`), in `jobs/` and `job-locks/`. Job prompts, answers, logs, file paths and observations can be sensitive. Never commit runtime state or credentials. Records written by an earlier build are read forward: the pointer and persistence fields are upgraded on read. An older build reading a record from this build still reads it, and shows the pointer state without its reason.
 
 A quarantined lease stays until you clear it. When a writer cannot confirm process cleanup the job reports `write lease remains quarantined` and its workspace stays closed to other writers, because a child that was never recorded may still be editing. Confirm no process from that job is running, then remove `<agentDir>/job-locks/<job-id>.json` to release it.
 

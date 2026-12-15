@@ -226,14 +226,18 @@ export function atomicJson(path: string, value: unknown) {
     rmSync(temp, { force: true });
   }
 }
+type JobPaths = {
+  logPath: string;
+  reportPath: string;
+  metaPath: string;
+};
 export class JobStore {
   readonly root: string;
   constructor(root: string) {
     this.root = root;
   }
-  /** One job directory. The historical `workers/` name keeps existing records readable. */
   directoryPath() {
-    return join(this.root, "workers");
+    return join(this.root, "jobs");
   }
   private ensureDirectory() {
     const path = this.directoryPath();
@@ -241,14 +245,16 @@ export class JobStore {
     chmodSync(path, 0o700);
     return path;
   }
-  paths(id: string) {
+  private pathsIn(directory: string, id: string): JobPaths {
     const cleanId = validId(id);
-    const dir = this.directoryPath();
     return {
-      logPath: join(dir, `${cleanId}.log`),
-      reportPath: join(dir, `${cleanId}.result.json`),
-      metaPath: join(dir, `${cleanId}.meta.json`),
+      logPath: join(directory, `${cleanId}.log`),
+      reportPath: join(directory, `${cleanId}.result.json`),
+      metaPath: join(directory, `${cleanId}.meta.json`),
     };
+  }
+  paths(id: string): JobPaths {
+    return this.pathsIn(this.directoryPath(), id);
   }
   save(job: JobSnapshot) {
     const paths = this.paths(job.id);
@@ -260,14 +266,17 @@ export class JobStore {
     atomicJson(this.paths(job.id).reportPath, job);
   }
   append(job: JobSnapshot, text: string) {
-    const paths = this.paths(job.id);
     this.ensureDirectory();
-    appendFileSync(paths.logPath, text + "\n", { mode: 0o600 });
+    appendFileSync(job.logPath, text + "\n", { mode: 0o600 });
   }
   read(id: string): JobSnapshot | undefined {
-    id = validId(id);
+    return this.readPaths(validId(id), this.paths(id));
+  }
+  private readPaths(
+    id: string,
+    paths: JobPaths,
+  ): JobSnapshot | undefined {
     try {
-      const paths = this.paths(id);
       const parsed: unknown = JSON.parse(readFileSync(paths.metaPath, "utf8"));
       if (!isRecord(parsed) || parsed.id !== id) return undefined;
       if (parsed.schemaVersion === 2) {
@@ -469,7 +478,7 @@ export class JobStore {
   log(job: JobSnapshot, since = 0, maxBytes = 8000) {
     let fd: number | undefined;
     try {
-      fd = openSync(this.paths(job.id).logPath, "r");
+      fd = openSync(job.logPath, "r");
       const size = fstatSync(fd).size,
         start = Math.min(size, Math.max(0, since));
       const buffer = Buffer.alloc(
@@ -491,7 +500,7 @@ export class JobStore {
     const needle = query.toLowerCase();
     let fd: number | undefined;
     try {
-      fd = openSync(this.paths(job.id).logPath, "r");
+      fd = openSync(job.logPath, "r");
       const size = fstatSync(fd).size;
       const cap = 8 * 1024 * 1024;
       const readSize = Math.min(size, cap);

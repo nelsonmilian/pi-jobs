@@ -21,7 +21,7 @@ function deadPid() {
 }
 
 function seed(root, id, meta) {
-  const dir = join(root, "workers");
+  const dir = join(root, "jobs");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, `${id}.meta.json`), JSON.stringify(meta));
 }
@@ -198,21 +198,35 @@ test("action log search is case-insensitive, line-numbered, and bounded", () => 
   const root = mkdtempSync(join(tmpdir(), "pi-jobs-store-"));
   try {
     const store = new JobStore(root);
-    mkdirSync(join(root, "workers"), { recursive: true });
+    mkdirSync(join(root, "jobs"), { recursive: true });
     const paths = store.paths("j-search");
     writeFileSync(
       paths.logPath,
       "[codex] tool\nThe Timeout happened here\n[claude] timeout again\n",
     );
-    const found = store.searchLog({ id: "j-search" }, "timeout", 400);
+    const found = store.searchLog(
+      { id: "j-search", logPath: paths.logPath },
+      "timeout",
+      400,
+    );
     assert.equal(found.matches, 2);
     assert.match(found.text, /2: .*Timeout/);
     assert.match(found.text, /3: .*timeout/);
     assert.equal(found.truncated, false);
-    const bounded = store.searchLog({ id: "j-search" }, "timeout", 80);
+    const bounded = store.searchLog(
+      { id: "j-search", logPath: paths.logPath },
+      "timeout",
+      80,
+    );
     assert.equal(bounded.truncated, true);
     assert.match(bounded.text, /more matches/);
-    assert.match(store.searchLog({ id: "j-missing" }, "x").text, /No action log found/);
+    assert.match(
+      store.searchLog(
+        { id: "j-missing", logPath: store.paths("j-missing").logPath },
+        "x",
+      ).text,
+      /No action log found/,
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -246,6 +260,50 @@ test("store reads normalize quoted ids without creating or chmodding on read", (
     assert.equal(store.read(" 'j-norm' ")?.id, "j-norm");
     const missing = new JobStore(join(root, "absent"));
     assert.deepEqual(missing.list(), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("job storage writes and reads under jobs/", () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-jobs-store-"));
+  try {
+    const store = new JobStore(root);
+    const paths = store.paths("j-fresh");
+    assert.ok(paths.metaPath.includes("/jobs/"));
+    store.append(
+      { id: "j-fresh", logPath: paths.logPath },
+      "fresh log line",
+    );
+    assert.equal(
+      store.searchLog({ id: "j-fresh", logPath: paths.logPath }, "fresh").matches,
+      1,
+    );
+    seed(root, "j-old-record", {
+      schemaVersion: 2,
+      id: "j-old-record",
+      backends: ["pi"],
+      phase: "settled",
+      status: "completed",
+      outcome: "succeeded",
+      pid: process.pid,
+      startedAt: Date.now() - 1000,
+      finishedAt: Date.now(),
+      results: [],
+      runs: {},
+      roots: [],
+      readResultIds: [],
+      notification: { state: "queued" },
+      persistence: "ok",
+      task: "older record",
+      notes: [],
+      logPath: "/tmp/j-old-record.log",
+      reportPath: "/tmp/j-old-record.report.json",
+    });
+    assert.equal(store.read("j-old-record")?.task, "older record");
+    assert.ok(
+      store.list().some((job) => job.id === "j-old-record"),
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

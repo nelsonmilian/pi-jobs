@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Job metadata, reports, and action logs are written under `<agentDir>/jobs/`, which also reserves `jobs/batches/` for the planned batch store.
+
 ## 0.2.0 - 2026-12-15
 
 ### Changed
@@ -7,7 +13,7 @@
 - Added a generated README hero banner at `docs/banner.png`.
 - Grok headless jobs now use `streaming-json`. Grok reports live tool/plan/status progress, concatenated text results, session IDs, and final cost/usage from `end` events. The adapter no longer waits for one final JSON object.
 - Completion pointers now name the job report, action-log path, and log-search call. `jobs` action `log` accepts `query` for case-insensitive, line-numbered searches of the per-job action log; `maxChars` bounds the returned matches.
-- Removed the legacy advisor and worker compatibility surface: the separate inspection commands, panel filters, request and snapshot fields, kind split, and advisor storage path. An advisor is a layer to build on top of `jobs`, not a job type inside it.
+- Removed the legacy compatibility surface: the separate inspection commands, panel filters, request and snapshot fields, kind split, and separate storage path. Higher-level workflows compose on top of `jobs` instead of adding job types inside it.
 - Workspace writes are admitted from the validated floor up to a per-backend cap instead of exact release equality, so an ordinary CLI update no longer disables writes. Ranges are floor inclusive and cap exclusive: Pi `>=1.5.0 <2.0.0`, Codex `>=0.167.0 <0.178.0`, Claude Code `>=2.1.319 <3.0.0`, Grok `>=1.0.70 <2.0.0`, Antigravity `>=1.4.12 <2.0.0`.
 - The capability probe now checks every flag the adapters invoke, not only the core restriction flags, so a renamed flag is refused before a job runs.
 - The runtime is split into `prepareWorkspace`, `executeRun`, `finalizeJob`, and a short `drive` loop. Settled jobs leave the live map after they are read and their completion pointer is terminal; the store remains the source for history, reports, and later reads.
