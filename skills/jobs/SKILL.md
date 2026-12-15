@@ -13,6 +13,7 @@ Use the `jobs` tool for delegated work within the user's task and authorization.
 
 - `pi` runs Pi with its configured provider authentication and model integrations, with optional explicit model extensions.
 - `codex`, `claude`, `grok`, and `antigravity` run each native CLI's own agent, authentication, and tools under that provider's account terms and data-use rules. Do not share accounts, intermediate access for other users, or bypass provider limits. Antigravity may record interactions, so avoid confidential content unless the account's terms allow it.
+- A job can select up to five distinct backends, once each. For multiple Pi agents, start separate jobs. Pi runs workspace jobs only; native CLIs also support research mode.
 
 Use `jobs {"action":"backends"}` when you need capability descriptions. This does not list account-specific models or verify login.
 
@@ -24,7 +25,7 @@ Choose `mode` explicitly:
 | Project editing | `mode:"workspace", write:true`; exactly one backend. |
 | Native web research | `mode:"research"`; native backends only; supply `task` and `context`. |
 
-Workspace jobs start in the parent session's current directory. There is no per-job `cwd` parameter. `refs` identifies files or directories to inspect, without granting writes. `writeRoots` adds intentional writable roots and requires `write:true`; roots normalize to their Git worktree root or canonical directory outside Git. The default writable root is the current workspace. `transcript:true` explicitly shares the parent transcript file when available.
+Workspace jobs start in the parent session's current directory. There is no per-job `cwd` parameter. Relative `refs` and `writeRoots` resolve from that directory. `refs` identifies files or directories to inspect, without granting writes. `writeRoots` adds intentional writable roots and requires `write:true`; roots normalize to their Git worktree root or canonical directory outside Git. The default writable root is the current workspace. `transcript:true` explicitly shares the parent transcript file when available.
 
 Read-only jobs may fan out to several backends. Write jobs require one backend, and overlapping writers are rejected with `workspace_busy`. Collect the active writer before starting another in that workspace. Do not delete a lease to force admission. Native jobs use each CLI's own sandbox and file/tool permission controls, whose scope varies; Pi write roots coordinate jobs but do not OS-sandbox its bash tool. Grok rejects additional `writeRoots`; its native workspace profile permits the current working directory. See [README.md](../../README.md) for the exact boundaries.
 
@@ -58,7 +59,7 @@ For several backends, use maps keyed by **backend**:
 }
 ```
 
-A Pi model can be `provider/model-id` or a configured virtual model. Native models use that CLI's IDs or aliases. `reasoning` maps to Pi `--thinking`, Codex `model_reasoning_effort`, Claude/Antigravity `--effort`, and Grok `--reasoning-effort`. Supported levels depend on the model and CLI. There is no universal level list or automatic model discovery; input syntax is checked here and compatibility is checked by the backend. Do not silently substitute an explicitly requested model or effort after rejection.
+A Pi model can be `provider/model-id` or a configured virtual model. Native models use that CLI's IDs or aliases. Pi child jobs disable normal extension discovery; a virtual model or provider extension is available only when the user configures `PI_JOBS_PI_EXTENSIONS`. `reasoning` maps to Pi `--thinking`, Codex `model_reasoning_effort`, Claude/Antigravity `--effort`, and Grok `--reasoning-effort`. Supported levels depend on the model and CLI. There is no universal level list or automatic model discovery; input syntax is checked here and compatibility is checked by the backend. Do not silently substitute an explicitly requested model or effort after rejection.
 
 ## Start, work, collect
 
@@ -73,7 +74,7 @@ A Pi model can be `provider/model-id` or a configured virtual model. Native mode
 }
 ```
 
-`start` normally returns a job ID immediately. Continue independent work, then collect with:
+`start` normally returns a job ID immediately. `name` optionally sets a short label used in the id and notifications. By default a completion pointer is sent when the job settles; `notify:"none"` suppresses it, and `full` is a deprecated alias for brief. Continue independent work, then collect with:
 
 ```json
 {"action":"wait","jobId":"<returned job ID>","waitTimeoutMs":20000}
@@ -81,7 +82,7 @@ A Pi model can be `provider/model-id` or a configured virtual model. Native mode
 
 All times are **milliseconds**. `timeoutMs` controls each backend's execution deadline: Pi defaults to 600000, maximum 3600000; native CLIs default to 180000, maximum 300000. `waitTimeoutMs` only limits the caller's wait; supplying it to `start` requests an inline wait. A wait timeout or aborted waiter does not stop execution. Use `jobs {"action":"stop","jobId":"<returned job ID>"}` to cancel.
 
-Use `status` for a snapshot and `log` for diagnostic progress. Log `since`/`next` values are byte offsets. With `query`, `log` searches the per-job action log case-insensitively and returns matching line numbers; use it when a report needs clarification. The action log records progress items and the final result, not the full native CLI transcript. Completion pointers include the job id, status, report path, and action-log path. A `status` read counts as read the way `wait` does, so a job whose results were all shown stops waiting to notify. If a report is truncated, its receipt names the result ids that were dropped. Raise `maxChars` up to 60000 or call again: the next read shows unread results first. Only results returned whole count as read, so a dropped result still sends its own pointer. A `wait` can return an active snapshot or partial results: check `phase` and each backend outcome, then collect again when necessary. Do not resubmit merely because a wait timed out.
+Use `status` without `jobId` to list recent jobs, or with `jobId` for a snapshot/report. Use `log` for diagnostic progress and live action updates. Log `since`/`next` values are byte offsets. With `query`, `log` searches the per-job action log case-insensitively and returns matching line numbers; use it when a report needs clarification. Example: `jobs {"action":"log","jobId":"...","query":"timeout"}`. The action log records progress items and the final result, not the full native CLI transcript. Progress is best-effort and backend-dependent; it may be sparse or absent depending on the backend. Completion pointers include the job id, status, report path, and action-log path. A `status` read counts as read the way `wait` does, so a job whose results were all shown stops waiting to notify. If a report is truncated, its receipt names the result ids that were dropped. Raise `maxChars` up to 60000 or call again: the next read shows unread results first. Only results returned whole count as read, so a dropped result still sends its own pointer. A `wait` can return an active snapshot or partial results: check `phase` and each backend outcome, then collect again when necessary. Do not resubmit merely because a wait timed out.
 
 Completed turns are claims, not proof of task completion. Inspect reported changes, actual diffs, and validation before integrating or repeating results. A backend may complete successfully while reporting it could not perform the task. One backend can fail while another succeeds. Unknown usage is not zero.
 
@@ -89,4 +90,4 @@ Completed turns are claims, not proof of task completion. Inspect reported chang
 
 If a backend reports authentication, model compatibility, or an unsupported CLI version, report that cause and use the corresponding CLI's supported setup/version-validation path. Do not weaken permissions, bypass version checks, or retry repeatedly without a relevant change.
 
-The public tool is `jobs`. Tool calls and completion notices render as rich conversation cards. `/jobs side` toggles a persistent read-only board on the right edge for the user; it takes no input, so use the tool to act on jobs. `/skill:jobs` explicitly loads these instructions.
+The public tool is `jobs`; there is no full-screen jobs panel. Tool calls and completion notices render as rich conversation cards. `/jobs side` toggles a persistent read-only board on the right edge for the user; it takes no input, so use the tool to act on jobs. `/skill:jobs` explicitly loads these instructions.
