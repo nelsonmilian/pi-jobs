@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-15
 
 ### Changed
 
+- Added a generated README hero banner at `docs/banner.png`.
 - Grok headless jobs now use `streaming-json`. Grok reports live tool/plan/status progress, concatenated text results, session IDs, and final cost/usage from `end` events. The adapter no longer waits for one final JSON object.
 - Completion pointers now name the job report, action-log path, and log-search call. `jobs` action `log` accepts `query` for case-insensitive, line-numbered searches of the per-job action log; `maxChars` bounds the returned matches.
 - Removed the legacy advisor and worker compatibility surface: the separate inspection commands, panel filters, request and snapshot fields, kind split, and advisor storage path. An advisor is a layer to build on top of `jobs`, not a job type inside it.

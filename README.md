@@ -1,5 +1,7 @@
 # Pi Jobs
 
+![Pi Jobs banner](docs/banner.png)
+
 Run bounded background work through **Pi, Codex, Claude Code, Grok, or Antigravity** using one `jobs` tool. Each backend keeps its native authentication and agent tools. A shared runtime handles execution deadlines, cancellation, workspace ownership, reports, and completion pointers.
 
 This is an early private preview. The repository is private and npm publishing is disabled while compatibility and release readiness are established.
@@ -13,10 +15,10 @@ The package declares Pi's host modules in `peerDependencies` and Pi supplies the
 ### From git
 
 ```sh
-pi install git:github.com/nelsonmilian/pi-jobs@v0.1.0
+pi install git:github.com/nelsonmilian/pi-jobs@v0.2.0
 ```
 
-Works once the repository is public. Pi clones the package into its own package directory. Install the tag, not the branch. A pinned git source stays pinned: package updates reconcile the checkout but do not move a configured ref. Pinning a ref that does not exist fails the install, with `Error: git checkout v0.1.0 failed with code 1`.
+Works once the repository is public. Pi clones the package into its own package directory. Install the tag, not the branch. A pinned git source stays pinned: package updates reconcile the checkout but do not move a configured ref. Pinning a ref that does not exist fails the install, with `Error: git checkout v0.2.0 failed with code 1`.
 
 ### For one session
 
@@ -29,7 +31,7 @@ Adds nothing to settings. Pi caches the source under `~/.pi/agent/tmp/extensions
 ### In one project
 
 ```sh
-pi install -l git:github.com/nelsonmilian/pi-jobs@v0.1.0
+pi install -l git:github.com/nelsonmilian/pi-jobs@v0.2.0
 ```
 
 `-l` (or `--local`) writes the entry to `.pi/settings.json`. Pi loads a project entry only after you grant project trust. Without the flag, the entry goes to `~/.pi/agent/settings.json`.
@@ -53,7 +55,7 @@ Run `npm ci --ignore-scripts` in the clone only to develop. It supplies TypeScri
 cp -R pi-jobs ~/.pi/agent/extensions/jobs
 ```
 
-Pi discovers `~/.pi/agent/extensions/*/package.json` with a `pi.extensions` field and reloads discovered code with `/reload`. The project scope is `.pi/extensions/`. Delete the directory to remove the extension. This path writes no settings entry, so `pi list` does not show it. The copy carries `.git` and `node_modules` with it; delete them in the copy for a clean tree.
+Pi discovers extension files and subdirectories with `index.ts`/`index.js` or a `package.json` `pi.extensions` field under `~/.pi/agent/extensions/`, and reloads discovered code with `/reload`. The project scope is `.pi/extensions/`. Delete the directory to remove the extension. This path writes no settings entry, so `pi list` does not show it. The copy carries `.git` and `node_modules` with it; delete them in the copy for a clean tree.
 
 A discovered directory contributes extensions only: Pi does not read `pi.skills` there. Place the skill where Pi scans skills, or the tool loads without its guidance. A symlink keeps the working text live:
 
@@ -87,14 +89,14 @@ The manifest declares two resources: the extension at `./index.ts` and the skill
 ```json
 {
   "packages": [
-    { "source": "git:github.com/nelsonmilian/pi-jobs@v0.1.0", "skills": [] }
+    { "source": "git:github.com/nelsonmilian/pi-jobs@v0.2.0", "skills": [] }
   ]
 }
 ```
 
 Omit a property to load everything the package declares, or set it to `[]` to load none of that type. A filter narrows the manifest; it cannot expose a resource the package does not declare. `pi config` toggles discovered resources; `pi config --local` starts in project scope.
 
-Checked against Pi 1.10.0 with an installed copy: the plain entry advertises the `jobs` skill exactly once, and `skills: []` leaves the `jobs` tool loaded with no advertised skill.
+Tests run against Pi 1.10.0 confirm that the plain entry advertises the `jobs` skill exactly once, and `skills: []` leaves the `jobs` tool loaded with no advertised skill.
 
 ### Update and remove
 
@@ -116,7 +118,7 @@ Pi identifies an npm package by name, a git package by repository URL without th
 
 Reading a report with `status` counts as read the same way `wait` does, so a job whose results were all shown sends no completion pointer. A report cut at `maxChars` names the result ids it dropped, and unread results come first on the next read.
 
-`/jobs side` toggles a persistent board pinned to the right edge: status mark, short name, and cost per job, newest first. Active rows use an animated spinner and show the latest per-backend progress line; the animation pauses when the board is hidden or no job is active. It never takes the keyboard and never reports a wait, so you keep typing. The conversation cards and the `jobs` tool provide detail and actions. Pi overlays cover text instead of reflowing it, so the board hides the rightmost columns of whatever is behind it. It draws itself only on terminals at least 140 columns wide, and the same command hides it again. The `/jobs` command no longer opens a separate panel; `/jobs side` toggles the board and other arguments show a hint.
+`/jobs side` toggles a persistent board pinned to the right edge: status mark, short name, and cost per job, newest first. Active rows use an animated spinner and show the latest per-backend progress line; the animation pauses when the board is hidden or no job is active. It never takes the keyboard and never reports a wait, so you keep typing. The conversation cards and the `jobs` tool provide detail and actions. Pi overlays cover text instead of reflowing it, so the board hides the rightmost columns of whatever is behind it. It draws itself only on terminals at least 140 columns wide, and the same command hides it again. `/jobs` without `side` shows a short hint; use the `jobs` tool for reports, status, logs, and control.
 
 Start a read-only project review with Pi:
 
@@ -149,6 +151,7 @@ Other actions are `backends`, `status`, `log`, and `stop`. `backends` describes 
 | Field | Behavior |
 | --- | --- |
 | `backends` | Defaults to `["pi"]`. Native names: `codex`, `claude`, `grok`, `antigravity`. |
+| `name` | Optional short label used in the job id and notifications. |
 | `task`, `context` | A bounded task plus explicit background. Runs start with fresh context. |
 | `mode` | `workspace` reads the current project; `research` uses restricted native web tools in private scratch space. |
 | `write` | Default false. Enables edits and commands; requires exactly one backend. |
@@ -161,7 +164,7 @@ Other actions are `backends`, `status`, `log`, and `stop`. `backends` describes 
 | `notify` | `brief` sends a completion pointer; `none` stays silent. `full` is a deprecated alias for brief. |
 | `query` | With `action:"log"`, searches the job action log for a case-insensitive substring and returns matching lines. |
 
-Mode defaults to workspace for Pi or workspace inputs; otherwise native-only jobs default to research. Research accepts task/context, without refs, transcript, or writes. Workspace jobs use the parent cwd; there is no per-job `cwd` field. Read-only jobs can fan out. Overlapping write jobs conflict rather than race.
+Mode defaults to workspace for Pi or workspace inputs; otherwise native-only jobs default to research. Research requires native backends and accepts task/context plus name, model, reasoning, timeout, and notify options; it rejects refs, transcript, and write options. Workspace jobs use the parent cwd; there is no per-job `cwd` field. Read-only jobs can fan out. Overlapping write jobs conflict rather than race.
 
 Aborting a wait leaves execution running. Use `stop` to cancel. Jobs are session-owned and stop on exit, reload, or session replacement. `detach:true` is unsupported. A report settles after process cleanup, workspace observations, and a persistence attempt. Unknown cost is not zero.
 
@@ -184,7 +187,7 @@ Native CLIs launch directly, using their supported sandbox and tool-permission i
 | Backend | Execution policy |
 | --- | --- |
 | Codex | `--sandbox read-only` or `workspace-write`, with `approval_policy="never"`; explicit extra write roots use `--add-dir`. |
-| Grok | `--sandbox read-only` or `workspace`, with narrow tool lists and `dontAsk` permissions. Additional write roots are rejected. |
+| Grok | `--sandbox read-only` or `workspace`, with narrow tool lists, `dontAsk` permissions, and streaming-json progress. Additional write roots are rejected. |
 | Claude | Native Bash sandbox enabled, `failIfUnavailable:true`, unsandboxed retries disabled, and sandbox auto-approval. File writes use root-scoped tool permissions, with referenced roots outside the write roots write-denied. |
 | Antigravity | `--sandbox`, session-only `enableTerminalSandbox:true`, and `proceed-in-sandbox` for writers. No blanket command allow rule; unsandboxed grants are denied. Read-only jobs deny file writes and commands. |
 
