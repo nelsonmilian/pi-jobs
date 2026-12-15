@@ -1,6 +1,6 @@
 ---
 name: jobs
-description: Run and manage bounded background tasks with the jobs extension through Pi, Codex, Claude Code, Grok, or Antigravity. Use when delegating project review, implementation, or native web research, selecting job models and reasoning, or collecting and stopping jobs.
+description: Run and manage bounded background tasks with the jobs extension through Pi, Codex, Claude Code, Grok, or Antigravity, or add a local CLI backend adapter. Use when delegating project review, implementation, or native web research, selecting job models and reasoning, collecting and stopping jobs, or integrating another CLI agent.
 ---
 
 # Jobs
@@ -91,3 +91,15 @@ Completed turns are claims, not proof of task completion. Inspect reported chang
 If a backend reports authentication, model compatibility, or an unsupported CLI version, report that cause and use the corresponding CLI's supported setup/version-validation path. Do not weaken permissions, bypass version checks, or retry repeatedly without a relevant change.
 
 The public tool is `jobs`; there is no full-screen jobs panel. Tool calls and completion notices render as rich conversation cards. `/jobs side` toggles a persistent read-only board on the right edge for the user; it takes no input, so use the tool to act on jobs. `/skill:jobs` explicitly loads these instructions.
+
+## Add a CLI backend
+
+When the user asks to add another CLI agent, do not hard-code it in Pi Jobs. Use a local module and config entry unless the user explicitly wants a built-in contribution.
+
+1. Inspect the installed CLI before writing code: `--version`, the non-interactive subcommand `--help`, authentication flow, and a real sample of output. Confirm its authoritative terminal event, sandbox/read-only flags, permission behavior, and how model and reasoning selections map to argv. Never use `--yolo` or any equivalent approval/sandbox bypass; never read, pool, or scrape CLI credentials or provider sites.
+2. Create an absolute-path module under `~/.pi/agent/jobs-backends/<id>.ts`. Import the supported API from `src/backend-api.ts` by absolute file URL: `probeExecutable` for version and required-flag checks, `prepareNative` for scratch/workspace setup and env scrubbing, `createNativeAdapter` plus `runCliProtocol`/`DriverProtocol` and `beginNativeInput` for spawn, cancellation, cleanup, metadata, and redaction. Existing modules in `src/backends/` are references; use only argv arrays, never shell command strings.
+3. Define `policy` with `id`, `label`, `modes`/`defaultMode`, `workspaceRead`, `workspaceWrite`, `supportsExtraWriteRoots`, `timeouts` (must be at most 3600000 ms), `auth`, `tools`, `interface`, `model`, and optional aliases/prompt hints/model validation. Start with `workspaceWrite: false` and `supportsExtraWriteRoots: false`. A backend claiming `workspaceWrite: true` must provide `policy.writeGate` (`supported(version)` and `message(version)`); writes must fail closed outside a validated version range. Research support must restrict the CLI to native web tools and private scratch space.
+4. Register the module in `~/.pi/agent/jobs-backends.json` with `schemaVersion: 1` and an absolute `modules` path. Disable conflicting backends or set timeout overrides there if needed. Run `/reload`, call `jobs {"action":"backends"}` to check the backend and config warnings, and confirm it is listed before using it.
+5. Test with a tiny read-only workspace job first. Only after the read path and CLI policy are verified, test `write: true` in a disposable Git repository with a version gate and confirm edits, reports, cleanup, and lease release. Run `npm run check`; `npm run test:module` is the live Pi-based configured-module proof. Report any unverified platform, sandbox, or event-schema behavior instead of claiming support.
+
+For a built-in contribution, put the module in `src/backends/<id>.ts`, add its definition/policy to `src/builtins.ts`, and add unit plus live coverage. For a local module, leave the core untouched and keep the config and module path documented for the user.

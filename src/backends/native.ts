@@ -5,7 +5,8 @@ import type { ProcessPlan } from "../process.ts";
 import type { Prepared } from "../adapters/prepare.ts";
 import type {
   AdapterProfile,
-  BuiltinBackend,
+  Backend,
+  BackendWriteGate,
   CliAdapter,
   RunContext,
   RunResult,
@@ -17,8 +18,6 @@ import type { DriverProtocol } from "../adapters/driver.ts";
 import {
   acceptsUntestedWrite,
   UNTESTED_WRITE_ENV,
-  writeGateMessage,
-  writeVersionSupported,
 } from "../adapters/write-gate.ts";
 
 export interface NativePrepareContext {
@@ -108,11 +107,12 @@ export async function prepareNative(
 }
 
 export interface NativeAdapterOptions {
-  backend: BuiltinBackend;
+  backend: Backend;
   env: NodeJS.ProcessEnv;
   probe: (signal?: AbortSignal) => Promise<AdapterProfile>;
   prepare: (spec: RunSpec, env: NodeJS.ProcessEnv) => Promise<Prepared>;
   protocol: (spec: RunSpec) => DriverProtocol;
+  writeGate?: BackendWriteGate | undefined;
 }
 
 export function createNativeAdapter(options: NativeAdapterOptions): CliAdapter {
@@ -128,11 +128,16 @@ export function createNativeAdapter(options: NativeAdapterOptions): CliAdapter {
         const outsideRange =
           spec.mode === "workspace" &&
           spec.write &&
-          !writeVersionSupported(options.backend, checked.version);
-        if (outsideRange && !acceptsUntestedWrite(options.env))
+          !(options.writeGate?.supported(checked.version) ?? false);
+        if (
+          outsideRange &&
+          (!options.writeGate || !acceptsUntestedWrite(options.env))
+        )
           return failed(
             "unsupported_cli_version",
-            writeGateMessage(options.backend, checked.version),
+            options.writeGate
+              ? options.writeGate.message(checked.version)
+              : `Workspace writes are not validated for ${options.backend}. Provide and validate a policy.writeGate before enabling writes.`,
           );
         const prepared = await options.prepare(spec, options.env);
         const result = await runCliProtocol(

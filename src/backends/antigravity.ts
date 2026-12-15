@@ -228,6 +228,7 @@ export function createAntigravityAdapter(
     probe: (signal) => probeAntigravity(env, signal),
     prepare: prepareAntigravity,
     protocol: () => createAntigravityProtocol(),
+    writeGate: antigravityPolicy.writeGate,
   });
 }
 

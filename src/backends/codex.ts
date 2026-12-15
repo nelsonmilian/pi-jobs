@@ -190,6 +190,7 @@ export function createCodexAdapter(
     probe: (signal) => probeCodex(env, signal),
     prepare: prepareCodex,
     protocol: () => createCodexProtocol(),
+    writeGate: codexPolicy.writeGate,
   });
 }
 

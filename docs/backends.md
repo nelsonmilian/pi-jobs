@@ -87,7 +87,7 @@ A definition contains:
 - `policy.workspaceRead`, `workspaceWrite`, `supportsExtraWriteRoots`: capabilities used by request validation. `workspaceWrite: true` requires `policy.writeGate` with `supported(version)` and `message(version)`; modules without a gate are rejected at config load. A custom write gate must keep writes fail-closed until the installed CLI version is validated.
 - `policy.timeouts`: default and maximum execution deadlines.
 - `policy.auth`, `tools`, `interface`, `model`: and optional `aliases`, `researchPromptHint`, `validateModel`: metadata and policy hooks shown by `action:"backends"`.
-- `createAdapter(env)`: returns a `CliAdapter` with `probe()` and `run(spec, context)`. Codes should honor cancellation, workspace permissions, process cleanup, and output redaction. Custom modules are trusted local code and run with the Pi process permissions.
+- `createAdapter(env)`: returns a `CliAdapter` with `probe()` and `run(spec, context)`. Use `probeExecutable`, `prepareNative`, `createNativeAdapter`, `runCliProtocol`, and `beginNativeInput` from `src/backend-api.ts` to reuse the shared probe, workspace preparation, process supervision, cancellation, cleanup, and redaction. Custom modules are trusted local code and run with the Pi process permissions. For `workspaceWrite: true`, provide `policy.writeGate = { supported(version), message(version) }` and pass it to `createNativeAdapter` as `writeGate`.
 
 ## Reference implementation
 

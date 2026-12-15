@@ -2,7 +2,7 @@
 
 ![Pi Jobs banner](docs/banner.png)
 
-Run bounded background work through **Pi, Codex, Claude Code, Grok, or Antigravity** using one `jobs` tool. Each backend keeps its native authentication and agent tools. A shared runtime handles execution deadlines, cancellation, workspace ownership, reports, and completion pointers.
+Run bounded background work through **Pi, Codex, Claude Code, Grok, or Antigravity**, or a configured local CLI adapter, using one `jobs` tool. Each backend keeps its native authentication and agent tools. A shared runtime handles execution deadlines, cancellation, workspace ownership, reports, and completion pointers.
 
 This is an early private preview. The repository is private and npm publishing is disabled while compatibility and release readiness are established.
 
@@ -152,7 +152,7 @@ Other actions are `backends`, `status`, `log`, and `stop`. `backends` describes 
 
 | Field | Behavior |
 | --- | --- |
-| `backends` | Defaults to `["pi"]`. Native names: `codex`, `claude`, `grok`, `antigravity`. |
+| `backends` | Defaults to `["pi"]`. Built-ins: `codex`, `claude`, `grok`, `antigravity`; configured backend IDs appear in `jobs {"action":"backends"}`. A job can select up to five backends. |
 | `name` | Optional short label used in the job id and notifications. |
 | `task`, `context` | A bounded task plus explicit background. Runs start with fresh context. |
 | `mode` | `workspace` reads the current project; `research` uses restricted native web tools in private scratch space. |
@@ -216,11 +216,136 @@ History is stored under Pi's configured agent directory (`getAgentDir()`, normal
 
 A quarantined lease stays until you clear it. When a writer cannot confirm process cleanup the job reports `write lease remains quarantined` and its workspace stays closed to other writers, because a child that was never recorded may still be editing. Confirm no process from that job is running, then remove `<agentDir>/job-locks/<job-id>.json` to release it.
 
-Native editing smoke checks use disposable repositories and verify actual files and cleanup. On 2026-12-15, Codex 0.177.4, Claude Code 2.1.347, Antigravity 1.5.31, and Grok 1.0.77 passed live write checks on macOS. Read-only smoke, edit-denial, and cancellation checks also passed for those builds. Linux native-CLI integration remains unverified.
+Native editing smoke checks use disposable repositories and verify actual files and cleanup. On 2026-12-15, Codex 0.177.4, Claude Code 2.1.347, Antigravity 1.5.31, and Grok 1.0.77 passed live write checks on macOS. Read-only smoke, edit-denial, and cancellation checks also passed for those builds. Linux native-CLI integration remains unverified. Custom modules that declare `workspaceWrite: true` must supply a `writeGate`; modules without one are rejected at config load.
 
-## Custom CLI backends
+## Adding a CLI backend
 
-Built-in backends are `pi`, `codex`, `claude`, `grok`, and `antigravity`. Additional CLI agents can be registered without editing Pi Jobs by listing local adapter modules in `~/.pi/agent/jobs-backends.json`; the same file can disable backends or override timeout limits. `jobs {"action":"backends"}` lists enabled backends and any config warnings. See [custom CLI backends](docs/backends.md) for the config schema, module contract, and Muse Code example.
+The five built-ins are standalone modules under `src/backends/`: `pi`, `codex`, `claude`, `grok`, and `antigravity`. To add another CLI agent, create a local adapter module, list its absolute path in `~/.pi/agent/jobs-backends.json`, and reload Pi. No core change is needed.
+
+1. **Verify the installed CLI first.** Inspect `--version`, the non-interactive help, auth flow, and a real sample of its JSONL/text output. Identify the authoritative terminal event and the flags that enforce its sandbox, read-only mode, permissions, and output format. Never use `--yolo`, `--dangerously-bypass-approvals-and-sandbox`, or any equivalent sandbox/approval bypass. Do not read or pool credentials.
+2. **Create the module.** Use an absolute path such as `~/.pi/agent/jobs-backends/my-cli.ts`. A module default-exports `{ policy, createAdapter(env) }` (or an array of definitions). The shared `src/backend-api.ts` exports the types and helpers shown below.
+3. **Start read-only.** Set `workspaceRead: true`, `workspaceWrite: false`, and `supportsExtraWriteRoots: false` until the CLI's read-only policy and live workspace behavior are verified. For `research`, restrict the CLI to its native web tools and private scratch space.
+4. **Enable writes only after validation.** Set `workspaceWrite: true` only with a `policy.writeGate` that checks a validated CLI version range and returns a clear refusal message. Test writes in a disposable repository and verify cleanup and lease behavior.
+5. **Register and test.** Add the module path to `jobs-backends.json`, run `/reload`, and check `jobs {"action":"backends"}` for the backend and any config warnings. Run a read-only job, then a write job if enabled. Run `npm run check`; for a Pi-based module, `npm run test:module` runs the live configured-module proof.
+
+### Configuration
+
+```json
+{
+  "schemaVersion": 1,
+  "modules": ["/Users/you/.pi/agent/jobs-backends/my-cli.ts"],
+  "disabled": ["grok"],
+  "overrides": {
+    "my-cli": { "enabled": true, "timeouts": { "defaultMs": 180000, "maxMs": 300000 } }
+  }
+}
+```
+
+`modules` accepts existing absolute file paths only. `disabled` hides built-in or configured backends. `overrides` supports per-backend `enabled` and timeouts (`100` to `3600000` milliseconds). Invalid config is reported through `jobs {"action":"backends"}` and never removes the built-ins. Project directories cannot auto-load code.
+
+### Module contract
+
+```ts
+import {
+  beginNativeInput,
+  createNativeAdapter,
+  prepareNative,
+  probeExecutable,
+  type BackendDefinition,
+  type BackendPolicy,
+  type DriverProtocol,
+  type RunSpec,
+} from "file:///absolute/path/to/pi-jobs/src/backend-api.ts";
+
+const policy: BackendPolicy = {
+  id: "my-cli",
+  label: "My CLI",
+  modes: ["workspace"],
+  defaultMode: "workspace",
+  workspaceRead: true,
+  workspaceWrite: false,
+  supportsExtraWriteRoots: false,
+  timeouts: { defaultMs: 180000, maxMs: 300000 },
+  auth: "My CLI authentication",
+  tools: "My CLI native tools and sandbox",
+  interface: "my-cli exec --json",
+  model: "My CLI model identifier",
+};
+
+const probe = (env: NodeJS.ProcessEnv, signal?: AbortSignal) =>
+  probeExecutable({
+    backend: policy.id,
+    executable: "my-cli",
+    helpArgs: ["exec", "--help"],
+    requiredFlags: ["--json", "--sandbox"],
+    capabilities: {
+      progress: "events",
+      cancellation: "terminate-only",
+      modelSelection: true,
+      effortSelection: true,
+      steer: false,
+      resume: false,
+    },
+    env,
+    ...(signal ? { signal } : {}),
+  });
+
+const prepare = (spec: RunSpec, env: NodeJS.ProcessEnv) =>
+  prepareNative(spec, env, {
+    command: "my-cli",
+    buildArgs: ({ write }) => [
+      "exec",
+      "--json",
+      "--sandbox",
+      write ? "workspace-write" : "read-only",
+      "-",
+    ],
+  });
+
+const protocol = (): DriverProtocol => ({
+  initialize: async (ctx) => {
+    await beginNativeInput(ctx);
+  },
+  receive(record, ctx) {
+    // Replace with the CLI's verified authoritative terminal event.
+    if (record.type === "result") {
+      const ok = record.status === "success";
+      ctx.complete({
+        outcome: ok ? "succeeded" : "failed",
+        text: typeof record.text === "string" ? record.text : "",
+        usage: { completeness: "unknown" },
+        cleanupConfirmed: true,
+        ...(ok
+          ? {}
+          : {
+              error: {
+                code: "native_failure",
+                message: "CLI reported a terminal failure.",
+              },
+            }),
+      });
+    }
+  },
+});
+
+const definition: BackendDefinition = {
+  policy,
+  createAdapter: (env) =>
+    createNativeAdapter({
+      backend: policy.id,
+      env,
+      probe: (signal) => probe(env, signal),
+      prepare,
+      protocol,
+      // When workspaceWrite is true, add:
+      // writeGate: policy.writeGate,
+    }),
+};
+
+export default definition;
+```
+
+`createNativeAdapter` and `runCliProtocol` own process spawning, cancellation, cleanup, result metadata, and output redaction. The module owns only its probe flags, argv preparation, write gate, and native protocol event handling. Existing modules under `src/backends/` are working examples, including RPC (`pi`), JSON events (`codex`), stream-json (`claude`/`antigravity`), and streaming-json (`grok`). `docs/backends.md` has the full policy field list and Muse Code checklist. For a built-in contribution, add `src/backends/<id>.ts`, import its definition in `src/builtins.ts`, and add tests; local modules only need the config entry.
 
 ## Planned batch inference
 

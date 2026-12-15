@@ -216,6 +216,7 @@ export function createClaudeAdapter(
     probe: (signal) => probeClaude(env, signal),
     prepare: prepareClaude,
     protocol: () => createClaudeProtocol(),
+    writeGate: claudePolicy.writeGate,
   });
 }
 

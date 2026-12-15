@@ -278,6 +278,7 @@ export function createGrokAdapter(
     probe: (signal) => probeGrok(env, signal),
     prepare: prepareGrok,
     protocol: () => createGrokProtocol(),
+    writeGate: grokPolicy.writeGate,
   });
 }
 
