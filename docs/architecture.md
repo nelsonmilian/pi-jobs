@@ -15,7 +15,7 @@ preparing → running → finalizing → settled
                 ↘ stopping ↗
 ```
 
-Native completion latches the decision before process cleanup. A later stop cannot overwrite that decision. A stop accepted first wins over a later success. Cleanup failure can turn native success into effective failure. Reports settle only after cleanup and bounded workspace observations, with storage failures visible in memory.
+Native completion enters `finalizing` before process cleanup. Finalization reconciles cleanup and transport outcomes against the final decision before settlement; a later stop cannot overwrite an already-finalizing run. A stop accepted first wins over a later success. Cleanup failure can turn native success into effective failure. Reports settle only after cleanup and bounded workspace observations, with storage failures visible in memory. Unexpected internal runtime failures settle as failed through the runtime guard instead of becoming unhandled rejections.
 
 `JobSnapshot.phase` and the per-run view phases are projections of run state. `jobPhase()` in `machine.ts` derives the job phase and `project()` in `runtime.ts` writes both projections, once for the live view and once before a report is committed. No other site assigns them, so a record cannot disagree with the runs it reports. Access is one `RunSpec` union: a research run carries no `write` field, so it cannot ask for edit tools, and a workspace run states plainly whether it may write.
 
@@ -27,7 +27,7 @@ Native transports: Pi RPC, Codex exec JSON events, Claude stream-json result eve
 
 The authoritative contracts are in `src/types.ts`. `machine.ts` contains pure transitions; `runtime.ts` coordinates effects; `leases.ts` owns write leases; `workspace.ts` owns git observations; `process.ts` owns spawning and process identity; `store.ts` owns persistence. Jobs are selected by backend and mode. Records live under `jobs/`. Records written by an earlier build are read forward: `store.ts` upgrades the pointer and persistence fields. An older build reading a newer record loses only the reason text.
 
-The CLI layer lives under `src/adapters/`. `probe.ts` detects what an installed CLI can do, `write-gate.ts` holds the validated version range, `prepare.ts` builds argv plus sandbox settings, `protocol.ts` speaks the stream-JSON protocol and supervises the run, and `index.ts` wires them into adapters. `src/adapters.ts` is a barrel that re-exports the names callers use, so the split stays invisible from outside. `workspace.ts` re-exports the lease and identity helpers for the same reason: the lease race test spawns a subprocess against that exact path.
+The CLI layer lives under `src/adapters/`. `probe.ts` detects what an installed CLI can do, `write-gate.ts` holds the validated version range, `prepare.ts` builds argv plus sandbox settings, `protocol.ts` speaks each backend protocol and supervises the run, and `index.ts` wires them into adapters. `src/adapters.ts` is a barrel that re-exports the names callers use, so the split stays invisible from outside. `workspace.ts` re-exports the lease and identity helpers for the same reason: the lease race test spawns a subprocess against that exact path.
 
 ## Planned batch execution
 

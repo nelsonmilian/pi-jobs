@@ -114,6 +114,8 @@ Pi identifies an npm package by name, a git package by repository URL without th
 
 ## Use
 
+![How a job runs](docs/workflow.png)
+
 `jobs` tool calls render as rich conversation cards. A card shows the job status, task, backend, elapsed time, cost, active progress, result summaries, workspace changes, report path, and action-log path. Expanded cards add more result detail and the log-search call. Completion notifications also render as custom cards and trigger the agent with a short pointer containing the report path and action-log search hint. Report and log bodies stay out of the main agent context unless the agent calls `wait`, `status`, or `log`.
 
 Reading a report with `status` counts as read the same way `wait` does, so a job whose results were all shown sends no completion pointer. A report cut at `maxChars` names the result ids it dropped, and unread results come first on the next read.
@@ -169,6 +171,8 @@ Mode defaults to workspace for Pi or workspace inputs; otherwise native-only job
 Aborting a wait leaves execution running. Use `stop` to cancel. Jobs are session-owned and stop on exit, reload, or session replacement. `detach:true` is unsupported. A report settles after process cleanup, workspace observations, and a persistence attempt. Unknown cost is not zero.
 
 ## Models and custom Pi integrations
+
+![One tool, five executors](docs/backends.png)
 
 Pi uses its configured model providers and authentication. Native backends use their own CLI model identifiers and accounts. Reasoning maps to Pi `--thinking`, Codex `model_reasoning_effort`, Claude/Antigravity `--effort`, and Grok `--reasoning-effort`. A model may reject a requested effort.
 

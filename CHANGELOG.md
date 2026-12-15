@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Added workflow and executor diagrams at `docs/workflow.png` and `docs/backends.png`.
 - Job metadata, reports, and action logs are written under `<agentDir>/jobs/`, which also reserves `jobs/batches/` for the planned batch store.
 
 ## 0.2.0 - 2026-12-15
