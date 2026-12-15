@@ -1,4 +1,14 @@
-export type Backend = "pi" | "codex" | "claude" | "grok" | "antigravity";
+export const BACKEND_IDS = [
+  "pi",
+  "codex",
+  "claude",
+  "grok",
+  "antigravity",
+] as const;
+export type Backend = (typeof BACKEND_IDS)[number];
+export const isBackend = (value: unknown): value is Backend =>
+  typeof value === "string" &&
+  (BACKEND_IDS as readonly string[]).includes(value);
 export type Outcome =
   | "succeeded"
   | "partial"
@@ -7,6 +17,14 @@ export type Outcome =
   | "timed_out"
   | "interrupted";
 export type StopReason = "user" | "deadline" | "shutdown";
+export type JobStatus =
+  | "running"
+  | "completed"
+  | "timeout"
+  | "failed"
+  | "partial"
+  | "cancelled"
+  | "interrupted";
 export type Phase = ExecutionState["phase"];
 export type ExecutionState =
   | { phase: "preparing" }
@@ -31,22 +49,22 @@ export interface RunResult {
   outcome: Outcome;
   text: string;
   usage: UsageTotals;
-  error?: RunError;
-  warnings?: string[];
+  error?: RunError | undefined;
+  warnings?: string[] | undefined;
   cleanupConfirmed: boolean;
-  model?: string;
-  effort?: string;
-  nativeId?: string;
-  nativeOutcome?: Outcome;
-  stopReason?: StopReason;
+  model?: string | undefined;
+  effort?: string | undefined;
+  nativeId?: string | undefined;
+  nativeOutcome?: Outcome | undefined;
+  stopReason?: StopReason | undefined;
   configuration?: {
-    requestedModel?: string;
-    requestedEffort?: string;
-    reportedModel?: string;
-    reportedEffort?: string;
+    requestedModel?: string | undefined;
+    requestedEffort?: string | undefined;
+    reportedModel?: string | undefined;
+    reportedEffort?: string | undefined;
   };
-  profile?: AdapterProfile;
-  transport?: { code: number | null; signal: string | null; error?: RunError };
+  profile?: AdapterProfile | undefined;
+  transport?: { code: number | null; signal: string | null; error?: RunError | undefined };
 }
 export interface ResultRecord extends RunResult {
   id: string;
@@ -69,17 +87,17 @@ export interface AdapterProfile {
 }
 export type RunEvent =
   | { type: "finished"; outcome: Outcome }
-  | { type: "accepted"; nativeId?: string }
+  | { type: "accepted"; nativeId?: string | undefined }
   | {
       type: "progress";
       category: "text" | "tool" | "status";
       text: string;
-      nativeItemId?: string;
+      nativeItemId?: string | undefined;
     }
   | {
       type: "configuration";
-      model?: string;
-      effort?: string;
+      model?: string | undefined;
+      effort?: string | undefined;
       evidence: "reported" | "requested";
     }
   | { type: "usage"; totals: UsageTotals };
@@ -118,25 +136,25 @@ export interface CliAdapter {
   run: (spec: RunSpec, context: RunContext) => Promise<RunResult>;
 }
 export interface JobRequest {
-  mode?: "workspace" | "research";
+  mode?: "workspace" | "research" | undefined;
   /** Compatibility for internal callers; jobs selects executors using backends. */
-  kind?: "worker" | "advisor";
-  backends?: Backend[];
+  kind?: "worker" | "advisor" | undefined;
+  backends?: Backend[] | undefined;
   cwd: string;
   task: string;
-  name?: string;
-  context?: string;
-  refs?: string[];
-  providers?: Backend[];
-  model?: string | Record<string, string>;
-  reasoning?: string | Record<string, string>;
-  write?: boolean;
-  writeRoots?: string[];
-  transcriptPath?: string;
-  timeoutMs?: number;
-  notify?: "brief" | "full" | "none";
-  detach?: boolean;
-  notes?: string[];
+  name?: string | undefined;
+  context?: string | undefined;
+  refs?: string[] | undefined;
+  providers?: Backend[] | undefined;
+  model?: string | Record<string, string> | undefined;
+  reasoning?: string | Record<string, string> | undefined;
+  write?: boolean | undefined;
+  writeRoots?: string[] | undefined;
+  transcriptPath?: string | undefined;
+  timeoutMs?: number | undefined;
+  notify?: "brief" | "full" | "none" | undefined;
+  detach?: boolean | undefined;
+  notes?: string[] | undefined;
 }
 export interface RootChange {
   dir: string;
@@ -161,6 +179,11 @@ export type NotificationState =
 export type Persistence =
   | "ok"
   | { failed: "meta" | "log" | "report" | "unknown" };
+export interface RunView {
+  phase: Phase;
+  progress?: string;
+  usage?: UsageTotals;
+}
 export interface JobSnapshot {
   mode?: "workspace" | "research";
   schemaVersion: 2;
@@ -176,7 +199,7 @@ export interface JobSnapshot {
   providers: Backend[];
   backends: Backend[];
   phase: Phase;
-  status: string;
+  status: JobStatus;
   outcome?: Outcome;
   startedAt: number;
   finishedAt?: number;
@@ -184,10 +207,7 @@ export interface JobSnapshot {
   writable: boolean;
   model: string;
   results: ResultRecord[];
-  runs: Record<
-    string,
-    { phase: Phase; progress?: string; usage?: UsageTotals }
-  >;
+  runs: Partial<Record<Backend, RunView>>;
   roots: RootChange[];
   readResultIds: string[];
   notification: NotificationState;

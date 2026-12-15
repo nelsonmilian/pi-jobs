@@ -1,9 +1,17 @@
-import type { ExecutionState, Outcome, Phase, StopReason } from "./types.ts";
+import type {
+  ExecutionState,
+  JobStatus,
+  NotificationState,
+  Outcome,
+  Phase,
+  StopReason,
+} from "./types.ts";
 type Event =
   | { type: "start"; now: number }
   | { type: "stop"; reason: StopReason; now: number }
   | { type: "finish"; outcome: Outcome }
-  | { type: "settle"; outcome: Outcome; reportId: string; now: number };
+  | { type: "finalize"; outcome: Outcome }
+  | { type: "settle"; reportId: string; now: number };
 export const stopOutcome = (reason: StopReason): Outcome =>
   reason === "deadline" ? "timed_out" : "cancelled";
 export function transition(
@@ -33,17 +41,58 @@ export function transition(
             ? stopOutcome(state.reason)
             : event.outcome,
       };
+    case "finalize":
+      if (state.phase !== "finalizing")
+        throw Error(`Invalid finalization from ${state.phase}`);
+      return state.decision === event.outcome
+        ? state
+        : { ...state, decision: event.outcome };
     case "settle":
       if (state.phase !== "finalizing")
         throw Error(`Invalid settlement from ${state.phase}`);
       return {
         phase: "settled",
-        outcome: event.outcome,
+        outcome: state.decision,
         reportId: event.reportId,
         settledAt: event.now,
       };
   }
 }
+export type NotificationEvent =
+  | { type: "suppress"; reason: "read" | "owner_closed" | "owner_gone" }
+  | { type: "disable"; reason: "request" | "no_sink" | "legacy" }
+  | { type: "send" }
+  | { type: "sent" }
+  | { type: "fail"; error: string };
+
+/**
+ * Completion-pointer lifecycle. Invalid or late events are no-ops, so recovery
+ * and shutdown cannot reopen a terminal pointer state.
+ */
+export function transitionNotification(
+  state: NotificationState,
+  event: NotificationEvent,
+): NotificationState {
+  switch (event.type) {
+    case "suppress":
+      return state.state === "pending" || state.state === "sending"
+        ? { state: "suppressed", reason: event.reason }
+        : state;
+    case "disable":
+      return state.state === "pending"
+        ? { state: "disabled", reason: event.reason }
+        : state;
+    case "send":
+      return state.state === "pending" ? { state: "sending" } : state;
+    case "sent":
+      return state.state === "sending" ? { state: "queued" } : state;
+    case "fail":
+      return state.state === "sending"
+        ? { state: "failed", error: event.error }
+        : state;
+  }
+}
+
 export function aggregate(outcomes: Outcome[]): Outcome {
   if (outcomes.length && outcomes.every((x) => x === "succeeded"))
     return "succeeded";
@@ -72,7 +121,30 @@ export function jobPhase(states: ExecutionState[]): Phase {
   if (phases.some((phase) => phase !== "preparing")) return "running";
   return "preparing";
 }
-export function statusOf(phase: Phase, outcome?: Outcome): string {
+export const isOutcome = (value: unknown): value is Outcome =>
+  value === "succeeded" ||
+  value === "partial" ||
+  value === "failed" ||
+  value === "cancelled" ||
+  value === "timed_out" ||
+  value === "interrupted";
+
+export const isPhase = (value: unknown): value is Phase =>
+  value === "preparing" ||
+  value === "running" ||
+  value === "stopping" ||
+  value === "finalizing" ||
+  value === "settled";
+
+export const isJobStatus = (value: unknown): value is JobStatus =>
+  value === "running" ||
+  value === "completed" ||
+  value === "timeout" ||
+  value === "failed" ||
+  value === "partial" ||
+  value === "cancelled" ||
+  value === "interrupted";
+export function statusOf(phase: Phase, outcome?: Outcome): JobStatus {
   if (phase !== "settled") return "running";
   return outcome === "succeeded"
     ? "completed"

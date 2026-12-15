@@ -54,9 +54,10 @@ export function createAdapter(
     },
   };
 }
-export const createAdapters = () =>
-  Object.fromEntries(
-    (["pi", "codex", "claude", "grok", "antigravity"] as const).map(
-      (backend) => [backend, createAdapter(backend)],
-    ),
-  ) as Record<Backend, CliAdapter>;
+export const createAdapters = (): Record<Backend, CliAdapter> => ({
+  pi: createAdapter("pi"),
+  codex: createAdapter("codex"),
+  claude: createAdapter("claude"),
+  grok: createAdapter("grok"),
+  antigravity: createAdapter("antigravity"),
+});

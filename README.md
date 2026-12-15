@@ -174,7 +174,7 @@ Pi child jobs disable general extension discovery, MCP, skills, context files, a
 
 ## Compatibility and boundaries
 
-Writes are gated twice. First the CLI must advertise the restriction flags the adapter relies on, such as `--sandbox`, `--permission-prompts`, or `--deny`; a missing flag is refused by name. Second the version must sit inside a validated range, floor inclusive and cap exclusive: Pi `>=1.5.0 <2.0.0`, Codex `>=0.167.0 <0.170.0`, Claude Code `>=2.1.319 <3.0.0`, Grok `>=1.0.70 <2.0.0`, Antigravity `>=1.4.12 <2.0.0`. Codex is measured in minor series because a `0.x` minor bump is allowed to break. A routine CLI update therefore keeps write support, while an untested major line stays refused until it is validated. To write on a build above the cap anyway, set `PI_JOBS_UNTESTED_WRITE=1`; the job result then carries a warning naming that build. Unknown profiles fail closed; there is no permissive retry.
+Writes are gated twice. First the CLI must advertise every flag the adapter invokes, including the restriction flags such as `--sandbox`, `--permission-prompts`, or `--deny`; a missing flag is refused by name. Second the version must sit inside a validated range, floor inclusive and cap exclusive: Pi `>=1.5.0 <2.0.0`, Codex `>=0.167.0 <0.178.0`, Claude Code `>=2.1.319 <3.0.0`, Grok `>=1.0.70 <2.0.0`, Antigravity `>=1.4.12 <2.0.0`. Codex is measured in minor series because a `0.x` minor bump is allowed to break. A routine CLI update therefore keeps write support, while an untested major line stays refused until it is validated. To write on a build above the cap anyway, set `PI_JOBS_UNTESTED_WRITE=1`; the job result then carries a warning naming that build. Unknown profiles fail closed; there is no permissive retry.
 
 Native CLIs launch directly, using their supported sandbox and tool-permission interfaces:
 
@@ -189,13 +189,24 @@ There is no extension-owned seatbelt/bubblewrap wrapper or sandbox fallback. The
 
 Native sandbox details: [Codex](https://learn.chatgpt.com/docs/security), [Grok](https://docs.x.ai/build/features/sandbox), [Claude](https://code.claude.com/docs/en/sandboxing), [Antigravity](https://antigravity.google/docs/sandbox?tab=cli).
 
+Native CLI use stays within each provider's terms. The extension runs published, unmodified CLI binaries through their documented headless and sandbox/permission interfaces. It leaves authentication to each CLI, does not read or pool credentials, does not resell or intermediate access for other users, and does not scrape provider sites, harvest outputs, train competing models, or bypass limits. It captures only the documented non-interactive output for the task it ran.
+
+Account terms depend on how each CLI authenticates:
+
+- **Codex:** ChatGPT sign-in uses OpenAI's [Terms of Use](https://openai.com/policies/row-terms-of-use/) and [Service Terms](https://openai.com/policies/service-terms/). API and business accounts use the OpenAI Services Agreement.
+- **Claude Code:** Free, Pro, Max, and Ultra use Anthropic's [Consumer Terms](https://www.anthropic.com/legal/consumer-terms). Team, Enterprise, and API use the [Commercial Terms](https://www.anthropic.com/legal/commercial-terms). Anthropic's [Claude Code legal page](https://code.claude.com/docs/en/legal-and-compliance) requires the unmodified binary and permits subscription OAuth for ordinary individual use, not for intermediating other users' access.
+- **Grok:** `XAI_API_KEY` uses xAI's [Enterprise Terms](https://x.ai/legal/terms-of-service-enterprise) and [Acceptable Use Policy](https://x.ai/legal/acceptable-use-policy). Consumer sign-in uses the [Consumer Terms](https://x.ai/legal/terms-of-service).
+- **Antigravity:** the [Additional Terms](https://antigravity.google/terms) permit calling the unmodified CLI in headless mode from another harness. Google records and stores Interactions and may use consumer interactions to improve its products, so do not send material you are not permitted to share.
+
+Consumer plans can have different data-use and automation rules from API or commercial accounts. Check the account that authenticates each CLI before sending sensitive code or using jobs for continuous automation. This is an operational summary, not legal advice.
+
 Pi writers use tool restrictions and workspace leases, not an OS sandbox for bash. Leases coordinate participating jobs; external editors remain possible. Cleanup covers owned process groups, not descendants that deliberately escape them. Interrupted writer launches and unconfirmed cleanup leave leases quarantined for inspection.
 
 History is stored under Pi's configured agent directory (`getAgentDir()`, normally `~/.pi/agent`), in `workers/`, `advisors/`, and `job-locks/`. Job prompts, answers, logs, file paths and observations can be sensitive. Never commit runtime state or credentials. Records written by an earlier build are read forward: the pointer and persistence fields are upgraded on read. An older build reading a record from this build still reads it, and shows the pointer state without its reason.
 
 A quarantined lease stays until you clear it. When a writer cannot confirm process cleanup the job reports `write lease remains quarantined` and its workspace stays closed to other writers, because a child that was never recorded may still be editing. Confirm no process from that job is running, then remove `<agentDir>/job-locks/<job-id>.json` to release it.
 
-Native editing smoke checks use disposable repositories and verify actual files and cleanup. Claude has an account authentication failure; its native settings/protocol contracts pass, but successful live editing remains unverified on that account. Linux native-CLI integration remains unverified.
+Native editing smoke checks use disposable repositories and verify actual files and cleanup. On 2026-12-15, Codex 0.177.4, Claude Code 2.1.347, Antigravity 1.5.31, and Grok 1.0.77 passed live write checks on macOS. Read-only smoke, edit-denial, and cancellation checks also passed for those builds. Linux native-CLI integration remains unverified.
 
 ## Planned batch inference
 

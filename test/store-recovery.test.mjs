@@ -160,3 +160,40 @@ test("a record written before the pointer carried a reason still reads", () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("malformed pointer and persistence objects are normalized instead of trusted", () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-jobs-store-"));
+  try {
+    seed(root, "j-bad-fields", {
+      schemaVersion: 2,
+      id: "j-bad-fields",
+      kind: "worker",
+      backends: ["pi"],
+      providers: ["pi"],
+      phase: "settled",
+      status: "completed",
+      outcome: "succeeded",
+      pid: process.pid,
+      startedAt: Date.now() - 1000,
+      finishedAt: Date.now(),
+      results: [],
+      runs: {},
+      roots: [],
+      readResultIds: [],
+      notification: { state: "failed" },
+      persistence: { failed: "bogus" },
+      task: "test",
+      notes: [],
+      logPath: "/tmp/j-bad-fields.log",
+      reportPath: "/tmp/j-bad-fields.report.json",
+    });
+    const job = new JobStore(root).read("j-bad-fields");
+    assert.deepEqual(job.notification, {
+      state: "failed",
+      error: "Completion pointer could not be queued.",
+    });
+    assert.deepEqual(job.persistence, { failed: "unknown" });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

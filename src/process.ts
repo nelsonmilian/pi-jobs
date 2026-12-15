@@ -16,7 +16,7 @@ export interface ProcessPlan {
 export interface ProcessResult {
   code: number | null;
   signal: string | null;
-  error?: RunError;
+  error?: RunError | undefined;
   stderr: string;
   cleanupConfirmed: boolean;
 }

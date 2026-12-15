@@ -1,7 +1,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { supervise } from "../process.ts";
-import { command } from "../advisor-support.mjs";
+import { command } from "../advisor-support.ts";
 import type { AdapterProfile, Backend } from "../types.ts";
 import { failed } from "./shared.ts";
 
@@ -68,23 +68,55 @@ export async function probeCLI(
       "--mode",
       "--no-session",
       "--no-extensions",
+      "--no-context-files",
       "--no-skills",
       "--no-prompt-templates",
+      "--no-mcp",
+      "--offline",
+      "--tools",
+      "--thinking",
     ],
-    codex: ["--json", "--sandbox", "--ephemeral"],
+    codex: [
+      "--json",
+      "--sandbox",
+      "--ephemeral",
+      "--add-dir",
+      "--disable",
+      "--ignore-user-config",
+      "--skip-git-repo-check",
+      "--color",
+      "--model",
+      "--config",
+    ],
     claude: [
       "--output-format",
       "--safe-mode",
       "--strict-mcp-config",
       "--permission-prompts",
       "--settings",
+      "--permission-mode",
+      "--tools",
+      "--allowedTools",
+      "--add-dir",
+      "--mcp-config",
+      "--model",
+      "--effort",
+      "--no-session-persistence",
+      "--verbose",
     ],
     grok: [
       "--output-format",
       "--prompt-file",
       "--no-subagents",
       "--deny",
+      "--allow",
       "--sandbox",
+      "--permission-mode",
+      "--tools",
+      "--leader-socket",
+      "--max-turns",
+      "--model",
+      "--reasoning-effort",
     ],
     antigravity: [
       "--input-format",
@@ -92,6 +124,9 @@ export async function probeCLI(
       "--model",
       "--effort",
       "--sandbox",
+      "--settings",
+      "--add-dir",
+      "--disable-slash-commands",
     ],
   };
   const missing = required[backend].filter((flag) => !help.includes(flag));

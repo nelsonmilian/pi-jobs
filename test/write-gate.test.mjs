@@ -30,7 +30,7 @@ function stubCli(t, { version, help }) {
 }
 
 const ALL_CLAUDE_FLAGS =
-  "usage: claude --output-format --safe-mode --strict-mcp-config --permission-prompts --settings";
+  "usage: claude --output-format --safe-mode --strict-mcp-config --permission-prompts --settings --permission-mode --tools --allowedTools --add-dir --mcp-config --model --effort --no-session-persistence --verbose";
 
 const spec = {
   runId: "probe-error-test",
@@ -63,6 +63,15 @@ test("a CLI missing restriction flags reports the missing flags", async (t) => {
         "--strict-mcp-config",
         "--permission-prompts",
         "--settings",
+        "--permission-mode",
+        "--tools",
+        "--allowedTools",
+        "--add-dir",
+        "--mcp-config",
+        "--model",
+        "--effort",
+        "--no-session-persistence",
+        "--verbose",
       ]);
       return true;
     },

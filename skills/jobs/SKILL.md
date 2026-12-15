@@ -12,7 +12,7 @@ Use the `jobs` tool for delegated work within the user's task and authorization.
 `backends` selects the **executor**, not the model provider:
 
 - `pi` runs Pi with its configured provider authentication and model integrations, with optional explicit model extensions.
-- `codex`, `claude`, `grok`, and `antigravity` run each native CLI's own agent, authentication, and tools.
+- `codex`, `claude`, `grok`, and `antigravity` run each native CLI's own agent, authentication, and tools under that provider's account terms and data-use rules. Do not share accounts, intermediate access for other users, or bypass provider limits. Antigravity may record interactions, so avoid confidential content unless the account's terms allow it.
 
 Use `jobs {"action":"backends"}` when you need capability descriptions. This does not list account-specific models or verify login.
 

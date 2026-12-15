@@ -49,6 +49,38 @@ interface LeaseRecord {
   quarantined?: boolean;
   launching?: boolean;
 }
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+const isLeaseRecord = (value: unknown): value is LeaseRecord => {
+  if (!isRecord(value)) return false;
+  if (
+    typeof value.id !== "string" ||
+    !isStringArray(value.roots) ||
+    typeof value.ownerPid !== "number" ||
+    typeof value.ownerBirth !== "string" ||
+    !Array.isArray(value.children)
+  )
+    return false;
+  if (
+    !value.children.every(
+      (child) =>
+        isRecord(child) &&
+        typeof child.pid === "number" &&
+        typeof child.birth === "string",
+    )
+  )
+    return false;
+  if (
+    value.quarantined !== undefined &&
+    typeof value.quarantined !== "boolean"
+  )
+    return false;
+  if (value.launching !== undefined && typeof value.launching !== "boolean")
+    return false;
+  return true;
+};
 export async function acquireLease(
   dir: string,
   paths: string[],
@@ -82,7 +114,11 @@ export async function acquireLease(
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       // An incomplete guard is deliberately not stolen. No write task is launched.
       try {
-        const owner = JSON.parse(readFileSync(join(guard, "owner"), "utf8"));
+        const owner: unknown = JSON.parse(
+          readFileSync(join(guard, "owner"), "utf8"),
+        );
+        if (!isRecord(owner) || typeof owner.pid !== "number")
+          throw Error("Invalid guard owner.");
         if (!pidAlive(owner.pid)) {
           rmSync(guard, { recursive: true, force: true });
           continue;
@@ -110,7 +146,10 @@ export async function acquireLease(
       const existingPath = join(dir, name);
       let old: LeaseRecord;
       try {
-        old = JSON.parse(readFileSync(existingPath, "utf8"));
+        const parsed: unknown = JSON.parse(readFileSync(existingPath, "utf8"));
+        if (!isLeaseRecord(parsed))
+          throw Error("Invalid lease record.");
+        old = parsed;
       } catch {
         throw Error("workspace_busy: unreadable lease requires inspection.");
       }

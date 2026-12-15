@@ -1,4 +1,10 @@
-import type { JobSnapshot, NotificationState, ResultRecord } from "./types.ts";
+import type {
+  JobSnapshot,
+  JobStatus,
+  NotificationState,
+  Phase,
+  ResultRecord,
+} from "./types.ts";
 /**
  * Strip terminal control sequences from CLI text before displaying it in the host TUI.
  * Tabs become spaces so panel width math holds; newlines survive because callers split
@@ -11,16 +17,20 @@ export const plain = (text: string) =>
     .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
 
 /** How the pointer was handled, in one line for a report or a row. */
-export const describeNotification = (state: NotificationState): string =>
-  !state || !state.state
-    ? "unknown"
-    : state.state === "suppressed"
-      ? `suppressed (${state.reason})`
-      : state.state === "disabled"
-        ? `disabled (${state.reason})`
-        : state.state === "failed"
-          ? `failed: ${state.error}`
-          : state.state;
+export const describeNotification = (state: NotificationState): string => {
+  switch (state.state) {
+    case "suppressed":
+      return `suppressed (${state.reason})`;
+    case "disabled":
+      return `disabled (${state.reason})`;
+    case "failed":
+      return `failed: ${state.error}`;
+    case "pending":
+    case "sending":
+    case "queued":
+      return state.state;
+  }
+};
 
 /** Cost text shared by the list row and the sidebar row. */
 const costText = (job: JobSnapshot): string => {
@@ -73,7 +83,7 @@ export type PanelLine =
   | { kind: "body"; text: string }
   | { kind: "row"; text: string; job: JobSnapshot };
 
-const SETTLED_GLYPH: Record<string, string> = {
+const SETTLED_GLYPH: Record<Exclude<JobStatus, "running">, string> = {
   completed: "✓",
   failed: "✗",
   partial: "~",
@@ -82,7 +92,7 @@ const SETTLED_GLYPH: Record<string, string> = {
   timeout: "T",
   interrupted: "I",
 };
-const ACTIVE_GLYPH: Record<string, string> = {
+const ACTIVE_GLYPH: Record<Exclude<Phase, "settled">, string> = {
   preparing: "P",
   running: "R",
   stopping: "S",
@@ -90,10 +100,10 @@ const ACTIVE_GLYPH: Record<string, string> = {
 };
 
 /** Compact status mark. Color carries the same signal, so a plain terminal still reads. */
-export const glyph = (job: JobSnapshot): string =>
-  job.phase !== "settled"
-    ? (ACTIVE_GLYPH[job.phase] ?? "·")
-    : (SETTLED_GLYPH[job.status] ?? "·");
+export const glyph = (job: JobSnapshot): string => {
+  if (job.phase !== "settled") return ACTIVE_GLYPH[job.phase];
+  return job.status === "running" ? "·" : SETTLED_GLYPH[job.status];
+};
 
 /** Drop the job id framing and the random suffix, so a named job reads as its name. */
 export const shortId = (job: JobSnapshot): string => {

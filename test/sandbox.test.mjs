@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { prepareCLI } from "../src/adapters.ts";
-import { redact } from "../src/advisor-support.mjs";
+import { redact } from "../src/advisor-support.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +36,22 @@ test("native backends launch directly with native containment settings and no pe
               : "workspace-write"
             : "read-only",
         );
+      if (backend === "grok") {
+        for (const source of ["CURSOR", "CLAUDE", "CODEX"])
+          for (const kind of [
+            "SKILLS",
+            "RULES",
+            "AGENTS",
+            "MCPS",
+            "HOOKS",
+            "SESSIONS",
+          ])
+            assert.equal(
+              prepared.plan.env[`GROK_${source}_${kind}_ENABLED`],
+              "0",
+              `${source} ${kind}`,
+            );
+      }
       if (backend === "claude") {
         const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
         assert.equal(settings.sandbox.enabled, true);

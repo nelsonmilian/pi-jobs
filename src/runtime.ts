@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
-import { aggregate, jobPhase, statusOf, transition } from "./machine.ts";
+import {
+  aggregate,
+  jobPhase,
+  statusOf,
+  transition,
+  transitionNotification,
+} from "./machine.ts";
+import type { NotificationEvent } from "./machine.ts";
 import {
   compareObservations,
   observe,
@@ -19,6 +26,7 @@ import type {
   JobSnapshot,
   Outcome,
   ResultRecord,
+  RunContext,
   RunEvent,
   RunResult,
   RunSpec,
@@ -33,12 +41,18 @@ interface Options {
   onChange?: () => void;
   afterObserve?: () => Promise<void>;
 }
+type Lease = Awaited<ReturnType<typeof acquireLease>>;
+interface WorkspacePreparation {
+  lease: Lease | undefined;
+  before: Observation[];
+  setupError: unknown;
+}
 interface Run {
   backend: Backend;
   state: ExecutionState;
   controller: AbortController;
   timer: ReturnType<typeof setTimeout>;
-  stopReason?: StopReason;
+  stopReason?: StopReason | undefined;
   timeoutMs: number;
 }
 interface OwnedJob {
@@ -48,8 +62,8 @@ interface OwnedJob {
   preparation: AbortController;
   listeners: Set<() => void>;
   done: Promise<void>;
-  notificationTimer?: ReturnType<typeof setTimeout>;
-  progressTimer?: ReturnType<typeof setTimeout>;
+  notificationTimer?: ReturnType<typeof setTimeout> | undefined;
+  progressTimer?: ReturnType<typeof setTimeout> | undefined;
 }
 const clone = <T>(value: T): T => structuredClone(value);
 const choice = (value: JobRequest["model"], provider: Backend) =>
@@ -216,6 +230,12 @@ export class JobRuntime {
     }
     job.view.phase = jobPhase(job.runs.map((run) => run.state));
   }
+  private notification(job: OwnedJob, event: NotificationEvent): boolean {
+    const next = transitionNotification(job.view.notification, event);
+    if (next === job.view.notification) return false;
+    job.view.notification = next;
+    return true;
+  }
   private publish(job: OwnedJob) {
     if (job.progressTimer) {
       clearTimeout(job.progressTimer);
@@ -264,9 +284,17 @@ export class JobRuntime {
     this.publish(job);
   }
   stop(id: string, reason: StopReason = "user"): JobSnapshot {
-    const job = this.jobs.get(validId(id));
-    if (!job)
+    id = validId(id);
+    const job = this.jobs.get(id);
+    if (!job) {
+      const saved = this.store.read(id);
+      if (
+        saved?.phase === "settled" &&
+        saved.sessionId === this.options.sessionId
+      )
+        return saved;
       throw Error("not_owned: only the owning session may stop this job.");
+    }
     for (const run of job.runs) this.stopRun(job, run, reason);
     return clone(job.view);
   }
@@ -310,13 +338,45 @@ export class JobRuntime {
     });
   }
   acknowledge(id: string, resultIds: string[]) {
-    const job = this.jobs.get(validId(id));
-    if (!job) return;
+    id = validId(id);
+    const job = this.jobs.get(id);
+    if (!job) {
+      const saved = this.store.read(id);
+      if (!saved || saved.sessionId !== this.options.sessionId) return;
+      const present = new Set(saved.results.map((result) => result.id));
+      const readResultIds = [
+        ...new Set([
+          ...saved.readResultIds,
+          ...resultIds.filter((resultId) => present.has(resultId)),
+        ]),
+      ];
+      let notification = saved.notification;
+      if (
+        saved.phase === "settled" &&
+        notification.state === "pending" &&
+        !unreadResults({ ...saved, readResultIds }).length
+      )
+        notification = transitionNotification(notification, {
+          type: "suppress",
+          reason: "read",
+        });
+      if (
+        readResultIds.length !== saved.readResultIds.length ||
+        notification !== saved.notification
+      ) {
+        try {
+          this.store.save({ ...saved, readResultIds, notification });
+        } catch {
+          /* A historical read receipt is best-effort; the report remains intact. */
+        }
+      }
+      return;
+    }
     const present = new Set(job.view.results.map((result) => result.id));
     job.view.readResultIds = [
       ...new Set([
         ...job.view.readResultIds,
-        ...resultIds.filter((id) => present.has(id)),
+        ...resultIds.filter((resultId) => present.has(resultId)),
       ]),
     ];
     if (
@@ -324,8 +384,29 @@ export class JobRuntime {
       job.view.notification.state === "pending" &&
       !unreadResults(job.view).length
     )
-      job.view.notification = { state: "suppressed", reason: "read" };
+      this.notification(job, { type: "suppress", reason: "read" });
     this.publish(job);
+    this.pruneSettled(job);
+  }
+  private pruneSettled(job: OwnedJob) {
+    if (job.view.phase !== "settled") return;
+    if (
+      job.view.notification.state === "pending" ||
+      job.view.notification.state === "sending"
+    )
+      return;
+    if (unreadResults(job.view).length) return;
+    if (this.jobs.get(job.view.id) !== job) return;
+    if (job.notificationTimer) {
+      clearTimeout(job.notificationTimer);
+      job.notificationTimer = undefined;
+    }
+    if (job.progressTimer) {
+      clearTimeout(job.progressTimer);
+      job.progressTimer = undefined;
+    }
+    job.listeners.clear();
+    this.jobs.delete(job.view.id);
   }
   private event(job: OwnedJob, run: Run, event: RunEvent) {
     if (run.state.phase === "settled") return;
@@ -339,7 +420,9 @@ export class JobRuntime {
       return;
     }
     if (run.state.phase !== "running") return;
-    const view = job.view.runs[run.backend];
+    const view = (job.view.runs[run.backend] ??= {
+      phase: run.state.phase,
+    });
     if (event.type === "progress") {
       view.progress =
         event.category === "text"
@@ -377,9 +460,9 @@ export class JobRuntime {
       })
     );
   }
-  private async drive(job: OwnedJob) {
-    let lease: Awaited<ReturnType<typeof acquireLease>> | undefined;
-    let before: Observation[] = [];
+  private async prepareWorkspace(job: OwnedJob): Promise<WorkspacePreparation> {
+    let lease: Lease | undefined;
+    const before: Observation[] = [];
     let setupError: unknown;
     try {
       job.preparation.signal.throwIfAborted();
@@ -423,86 +506,122 @@ export class JobRuntime {
     } catch (error) {
       setupError = error;
     }
-    await Promise.all(
-      job.runs.map(async (run) => {
-        let result: RunResult;
-        try {
-          if (setupError) throw setupError;
-          run.controller.signal.throwIfAborted();
-          run.state = transition(run.state, { type: "start", now: Date.now() });
-          this.publish(job);
-          const spec: RunSpec = {
-            runId: `${job.view.id}-${run.backend}`,
-            backend: run.backend,
-            cwd: job.view.cwd,
-            prompt: this.prompt(job, run.backend),
-            model: choice(job.request.model, run.backend),
-            effort: choice(job.request.reasoning, run.backend),
-            timeoutMs: run.timeoutMs,
-            // Access is one field, so a research run cannot reach edit tools.
-            ...(job.view.mode === "workspace"
-              ? {
-                  mode: "workspace" as const,
-                  write: job.view.writable,
-                  readRoots: before.map((root) => root.dir),
-                  writeRoots: lease?.roots ?? [],
-                }
-              : { mode: "research" as const }),
-          };
-          result = await this.options.adapters[run.backend]!.run(spec, {
-              signal: run.controller.signal,
-              emit: (event) => this.event(job, run, event),
-              beforeSpawn: lease ? () => lease!.beginLaunch() : undefined,
-              onProcess: lease ? (pid) => lease!.recordProcess(pid) : undefined,
-            },
-          );
-        } catch (error) {
-          result = failure(
-            errorCode(error),
-            errorCode(error) === "workspace_busy"
-              ? "Another job owns an overlapping workspace."
-              : "CLI setup or execution failed. Raw diagnostics withheld.",
-          );
-        }
-        clearTimeout(run.timer);
-        result.stopReason = run.stopReason;
-        run.state = transition(run.state, {
-          type: "finish",
-          outcome: result.outcome,
-        });
-        if (
-          run.state.phase === "finalizing" &&
-          (run.state.decision === "cancelled" ||
-            run.state.decision === "timed_out")
-        )
-          result.outcome = run.state.decision;
-        if (!result.cleanupConfirmed) {
-          result.outcome = "failed";
-          result.error = {
-            code: "cleanup_unconfirmed",
-            message:
-              "Process cleanup was not confirmed; write lease remains quarantined.",
-          };
-        }
-        const record: ResultRecord = {
-          ...result,
-          id: randomUUID(),
-          provider: run.backend,
-          finishedAt: Date.now(),
-        };
-        job.view.results.push(record);
-        job.view.runs[run.backend] = {
-          ...job.view.runs[run.backend],
-          usage: result.usage,
-        };
-        this.log(
-          job,
-          `[${run.backend}] ${result.outcome}\n${result.text}${result.error ? "\n" + result.error.code + ": " + result.error.message : ""}`,
-        );
-        this.publish(job);
-      }),
+    return { lease, before, setupError };
+  }
+  private runSpec(
+    job: OwnedJob,
+    run: Run,
+    before: Observation[],
+    lease: Lease | undefined,
+  ): RunSpec {
+    const model = choice(job.request.model, run.backend);
+    const effort = choice(job.request.reasoning, run.backend);
+    const common = {
+      runId: `${job.view.id}-${run.backend}`,
+      backend: run.backend,
+      cwd: job.view.cwd,
+      prompt: this.prompt(job, run.backend),
+      timeoutMs: run.timeoutMs,
+      ...(model !== undefined ? { model } : {}),
+      ...(effort !== undefined ? { effort } : {}),
+    };
+    if (job.view.mode === "workspace")
+      return {
+        ...common,
+        mode: "workspace",
+        write: job.view.writable,
+        readRoots: before.map((root) => root.dir),
+        writeRoots: lease?.roots ?? [],
+      };
+    return { ...common, mode: "research" };
+  }
+  private async executeRun(
+    job: OwnedJob,
+    run: Run,
+    preparation: WorkspacePreparation,
+  ): Promise<void> {
+    let result: RunResult;
+    try {
+      if (preparation.setupError) throw preparation.setupError;
+      const adapter = this.options.adapters[run.backend];
+      if (!adapter) throw Error("Unsupported or unavailable CLI adapter.");
+      run.controller.signal.throwIfAborted();
+      run.state = transition(run.state, { type: "start", now: Date.now() });
+      this.publish(job);
+      const spec = this.runSpec(
+        job,
+        run,
+        preparation.before,
+        preparation.lease,
+      );
+      const lease = preparation.lease;
+      const context: RunContext = {
+        signal: run.controller.signal,
+        emit: (event) => this.event(job, run, event),
+        ...(lease
+          ? {
+              beforeSpawn: () => lease.beginLaunch(),
+              onProcess: (pid) => lease.recordProcess(pid),
+            }
+          : {}),
+      };
+      result = await adapter.run(spec, context);
+    } catch (error) {
+      result = failure(
+        errorCode(error),
+        errorCode(error) === "workspace_busy"
+          ? "Another job owns an overlapping workspace."
+          : "CLI setup or execution failed. Raw diagnostics withheld.",
+      );
+    }
+    clearTimeout(run.timer);
+    result.stopReason = run.stopReason;
+    const finished = transition(run.state, {
+      type: "finish",
+      outcome: result.outcome,
+    });
+    run.state = finished;
+    if (finished.phase !== "finalizing")
+      throw Error("Run reached finalization from an unexpected phase.");
+    if (
+      finished.decision === "cancelled" ||
+      finished.decision === "timed_out"
+    )
+      result.outcome = finished.decision;
+    if (!result.cleanupConfirmed) {
+      result.outcome = "failed";
+      result.error = {
+        code: "cleanup_unconfirmed",
+        message:
+          "Process cleanup was not confirmed; write lease remains quarantined.",
+      };
+    }
+    run.state = transition(finished, {
+      type: "finalize",
+      outcome: result.outcome,
+    });
+    const record: ResultRecord = {
+      ...result,
+      id: randomUUID(),
+      provider: run.backend,
+      finishedAt: Date.now(),
+    };
+    job.view.results.push(record);
+    const view = (job.view.runs[run.backend] ??= {
+      phase: run.state.phase,
+    });
+    view.usage = result.usage;
+    this.log(
+      job,
+      `[${run.backend}] ${result.outcome}\n${result.text}${result.error ? "\n" + result.error.code + ": " + result.error.message : ""}`,
     );
-    // Phase comes from the run states, which are all finalizing at this point.
+    this.publish(job);
+  }
+  private async finalizeJob(
+    job: OwnedJob,
+    lease: Lease | undefined,
+    before: Observation[],
+  ): Promise<void> {
     this.publish(job);
     const finalController = new AbortController();
     const finalTimer = setTimeout(() => finalController.abort(), 5000);
@@ -548,19 +667,31 @@ export class JobRuntime {
     }
     const outcome = aggregate(job.view.results.map((result) => result.outcome));
     const finishedAt = Date.now();
-    for (const run of job.runs)
-      run.state = transition(run.state, {
+    const results = new Map(
+      job.view.results.map((result) => [result.provider, result]),
+    );
+    for (const run of job.runs) {
+      const result = results.get(run.backend);
+      if (!result)
+        throw Error(`Run ${run.backend} settled without a result record.`);
+      const settled = transition(run.state, {
         type: "settle",
-        outcome: job.view.results.find(
-          (result) => result.provider === run.backend,
-        )!.outcome,
         reportId: job.view.id,
         now: finishedAt,
       });
+      if (
+        settled.phase !== "settled" ||
+        settled.outcome !== result.outcome
+      )
+        throw Error(
+          `Run ${run.backend} outcome does not match its final state.`,
+        );
+      run.state = settled;
+    }
     // Project before the record is committed, so the report written to disk carries
     // the same phases as the live view.
     this.project(job);
-    const finalView = {
+    const finalView: JobSnapshot = {
       ...job.view,
       status: statusOf("settled", outcome),
       outcome,
@@ -577,36 +708,52 @@ export class JobRuntime {
     job.view = finalView;
     this.publish(job);
     this.scheduleNotification(job);
+    this.pruneSettled(job);
+  }
+  private async drive(job: OwnedJob): Promise<void> {
+    const preparation = await this.prepareWorkspace(job);
+    await Promise.all(
+      job.runs.map((run) => this.executeRun(job, run, preparation)),
+    );
+    this.publish(job);
+    await this.finalizeJob(job, preparation.lease, preparation.before);
   }
   private scheduleNotification(job: OwnedJob) {
     if (this.closed || job.view.notification.state !== "pending") return;
     job.notificationTimer = setTimeout(async () => {
+      job.notificationTimer = undefined;
       if (this.closed || job.view.notification.state !== "pending") return;
       if (!unreadResults(job.view).length) {
-        job.view.notification = { state: "suppressed", reason: "read" };
-        this.publish(job);
+        if (
+          this.notification(job, { type: "suppress", reason: "read" })
+        )
+          this.publish(job);
+        this.pruneSettled(job);
         return;
       }
       if (!this.options.notify) {
-        job.view.notification = { state: "disabled", reason: "no_sink" };
-        this.publish(job);
+        if (
+          this.notification(job, { type: "disable", reason: "no_sink" })
+        )
+          this.publish(job);
+        this.pruneSettled(job);
         return;
       }
-      job.view.notification = { state: "sending" };
+      this.notification(job, { type: "send" });
       this.publish(job);
       try {
         await this.options.notify(clone(job.view));
-        job.view.notification = { state: "queued" };
+        if (this.notification(job, { type: "sent" }))
+          this.publish(job);
       } catch (error) {
-        job.view.notification = {
-          state: "failed",
-          error:
-            error instanceof Error && error.message
-              ? `Completion pointer could not be queued: ${error.message.slice(0, 200)}`
-              : "Completion pointer could not be queued. Read the result with wait.",
-        };
+        const message =
+          error instanceof Error && error.message
+            ? `Completion pointer could not be queued: ${error.message.slice(0, 200)}`
+            : "Completion pointer could not be queued. Read the result with wait.";
+        if (this.notification(job, { type: "fail", error: message }))
+          this.publish(job);
       }
-      this.publish(job);
+      this.pruneSettled(job);
     }, 50);
   }
   shutdown(): Promise<void> {
@@ -615,10 +762,14 @@ export class JobRuntime {
     for (const job of this.jobs.values()) {
       if (job.notificationTimer) clearTimeout(job.notificationTimer);
       if (job.progressTimer) clearTimeout(job.progressTimer);
-      if (job.view.notification.state === "pending") {
-        job.view.notification = { state: "suppressed", reason: "owner_closed" };
+      if (
+        job.view.notification.state === "pending" &&
+        this.notification(job, {
+          type: "suppress",
+          reason: "owner_closed",
+        })
+      )
         this.publish(job);
-      }
       if (job.view.phase !== "settled") this.stop(job.view.id, "shutdown");
     }
     this.shutdownPromise = Promise.all(

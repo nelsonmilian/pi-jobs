@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { command } from "../src/advisor-support.mjs";
+import { command } from "../src/advisor-support.ts";
 
 test("model and reasoning selections map to each CLI flag set", () => {
   const codex = command("codex", "q", {
@@ -58,12 +58,31 @@ test("web permissions remain narrow and existing restrictions remain enabled", (
   assert.ok(!grok.includes("--disable-web-search"));
   assert.equal(
     grok[grok.indexOf("--tools") + 1],
-    "web_search,web_fetch,x_search,XSearch",
+    "web_search,web_fetch",
   );
   for (const denied of ["MCPTool", "Bash", "Edit", "Write", "Read", "Grep"]) {
     assert.ok(grok.some((v, i) => v === "--deny" && grok[i + 1] === denied));
   }
   assert.equal(grok[grok.indexOf("--permission-mode") + 1], "dontAsk");
+  const grokRead = command("grok", "q", { mode: "workspace" });
+  assert.equal(
+    grokRead[grokRead.indexOf("--tools") + 1],
+    "web_search,web_fetch,read_file,list_dir,grep",
+  );
+  const grokWrite = command("grok", "q", {
+    mode: "workspace",
+    write: true,
+    writeRoots: ["/workspace"],
+  });
+  assert.equal(
+    grokWrite[grokWrite.indexOf("--tools") + 1],
+    "web_search,web_fetch,read_file,list_dir,grep,run_terminal_cmd,search_replace,write",
+  );
+  for (const list of [grok, grokRead, grokWrite]) {
+    const tools = list[list.indexOf("--tools") + 1];
+    for (const invalid of ["x_search", "XSearch", "write_file"])
+      assert.ok(!tools.split(",").includes(invalid), invalid);
+  }
   const claude = command("claude", "q");
   assert.equal(claude[claude.indexOf("--permission-mode") + 1], "dontAsk");
   for (const flag of ["--tools", "--allowedTools"])

@@ -36,7 +36,7 @@ test("a stop cannot overwrite a prior finish and reports cannot settle before fi
   const { transition } = await implementation("machine");
   let state = { phase: "preparing" };
   assert.throws(() =>
-    transition(state, { type: "settle", outcome: "succeeded", reportId: "r" }),
+    transition(state, { type: "settle", reportId: "r", now: 0 }),
   );
   state = transition(state, { type: "start", now: 1 });
   state = transition(state, { type: "finish", outcome: "succeeded" });
@@ -46,10 +46,10 @@ test("a stop cannot overwrite a prior finish and reports cannot settle before fi
   );
   state = transition(state, {
     type: "settle",
-    outcome: "succeeded",
     reportId: "r",
     now: 3,
   });
+  assert.equal(state.outcome, "succeeded");
   assert.deepEqual(
     transition(state, { type: "stop", reason: "deadline", now: 4 }),
     state,
@@ -62,6 +62,19 @@ test("stop wins when it precedes the native result", async () => {
   state = transition(state, { type: "stop", reason: "deadline", now: 2 });
   state = transition(state, { type: "finish", outcome: "succeeded" });
   assert.equal(state.decision, "timed_out");
+});
+
+test("finalization reconciles cleanup outcomes before settlement", async () => {
+  const { transition } = await implementation("machine");
+  let state = transition({ phase: "preparing" }, { type: "start", now: 1 });
+  state = transition(state, { type: "finish", outcome: "succeeded" });
+  state = transition(state, { type: "finalize", outcome: "failed" });
+  assert.equal(state.decision, "failed");
+  state = transition(state, { type: "settle", reportId: "r", now: 2 });
+  assert.equal(state.outcome, "failed");
+  assert.throws(() =>
+    transition({ phase: "preparing" }, { type: "finalize", outcome: "failed" }),
+  );
 });
 
 test("supervisor catches missing executables and settles once", async () => {
@@ -530,6 +543,18 @@ test("workspace baseline precedes the first edit and unconfirmed cleanup quarant
   );
 });
 
+test("a malformed lease record fails closed with a clear workspace error", async (t) => {
+  const { acquireLease } = await implementation("workspace");
+  const root = await fixture(t);
+  const dir = join(root, "locks");
+  await mkdir(dir);
+  await writeFile(join(dir, "broken.json"), JSON.stringify({ id: "broken" }));
+  await assert.rejects(
+    () => acquireLease(dir, [root], "next"),
+    /workspace_busy: unreadable lease requires inspection/,
+  );
+});
+
 test("a quarantined lease drops its launch flag and a release is final", async (t) => {
   const { acquireLease } = await implementation("workspace");
   const root = await fixture(t);
@@ -715,6 +740,39 @@ test("foreign readers use a committed report when terminal metadata could not be
   assert.equal(reader.snapshot(job.id).outcome, "succeeded");
   assert.equal(reader.snapshot(job.id).results[0].text, "done");
   await reader.shutdown();
+});
+
+test("a settled read job leaves the live map but remains available from the store", async (t) => {
+  const { JobRuntime } = await implementation("runtime");
+  const root = await fixture(t);
+  const runtime = new JobRuntime({
+    root,
+    sessionId: "test",
+    adapters: {
+      pi: {
+        run: async () => ({
+          outcome: "succeeded",
+          text: "done",
+          usage: { completeness: "unknown" },
+          cleanupConfirmed: true,
+        }),
+      },
+    },
+  });
+  t.after(() => runtime.shutdown());
+  const job = runtime.submit({
+    kind: "worker",
+    task: "test",
+    cwd: root,
+    notify: "none",
+  });
+  const done = await runtime.wait(job.id, 1000);
+  assert.equal(runtime.ownedSnapshots().length, 1, "settled unread job stays live");
+  runtime.acknowledge(job.id, done.results.map((result) => result.id));
+  assert.equal(runtime.ownedSnapshots().length, 0, "read job is pruned");
+  assert.equal(runtime.snapshot(job.id).outcome, "succeeded");
+  assert.ok(runtime.list().some((entry) => entry.id === job.id));
+  assert.equal(runtime.stop(job.id).phase, "settled", "stopping a read job is a no-op");
 });
 
 test("late adapter events cannot revise a settled snapshot", async (t) => {

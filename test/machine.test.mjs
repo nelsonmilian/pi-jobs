@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { jobPhase, statusOf } from "../src/machine.ts";
+import {
+  jobPhase,
+  statusOf,
+  transitionNotification,
+} from "../src/machine.ts";
 import { glyph } from "../src/presentation.ts";
 
 const preparing = { phase: "preparing" };
@@ -54,4 +58,29 @@ test("an unsettled job reports running", () => {
     assert.equal(statusOf(phase), "running");
   assert.equal(statusOf("settled", "succeeded"), "completed");
   assert.equal(statusOf("settled", "timed_out"), "timeout");
+});
+
+test("completion pointer transitions ignore invalid and late events", () => {
+  let state = transitionNotification(
+    { state: "pending" },
+    { type: "send" },
+  );
+  assert.deepEqual(state, { state: "sending" });
+  state = transitionNotification(state, { type: "sent" });
+  assert.deepEqual(state, { state: "queued" });
+  assert.deepEqual(
+    transitionNotification(state, { type: "suppress", reason: "read" }),
+    { state: "queued" },
+  );
+  assert.deepEqual(
+    transitionNotification(state, { type: "send" }),
+    { state: "queued" },
+  );
+  assert.deepEqual(
+    transitionNotification(
+      { state: "pending" },
+      { type: "disable", reason: "no_sink" },
+    ),
+    { state: "disabled", reason: "no_sink" },
+  );
 });

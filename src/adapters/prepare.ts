@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, isAbsolute } from "node:path";
 import type { ProcessPlan } from "../process.ts";
-import { command, checkSelection } from "../advisor-support.mjs";
+import { command, checkSelection } from "../advisor-support.ts";
 import type { RunSpec } from "../types.ts";
 import { executable } from "./probe.ts";
 
@@ -103,8 +103,15 @@ export async function prepareCLI(
         GROK_WRITE_FILE: writes ? "1" : "0",
         GROK_WORKFLOWS: "0",
       });
-      for (const source of ["CURSOR", "CLAUDE"])
-        for (const kind of ["SKILLS", "RULES", "AGENTS", "MCPS", "HOOKS"])
+      for (const source of ["CURSOR", "CLAUDE", "CODEX"])
+        for (const kind of [
+          "SKILLS",
+          "RULES",
+          "AGENTS",
+          "MCPS",
+          "HOOKS",
+          "SESSIONS",
+        ])
           childEnv[`GROK_${source}_${kind}_ENABLED`] = "0";
       delete childEnv.GROK_LOG_FILE;
       delete childEnv.RUST_LOG;

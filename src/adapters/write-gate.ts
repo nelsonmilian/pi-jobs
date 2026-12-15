@@ -19,11 +19,11 @@ export const TESTED_WRITE_VERSIONS: Record<Backend, string> = {
  * First release line that validation has NOT covered, so an untested major line
  * cannot inherit trust. A new major of a 1.x CLI may break the flag contract,
  * hence one major of headroom. Codex ships 0.x, where a minor bump is allowed
- * to break, so its headroom is two minor series instead.
+ * to break, so its cap stays on the next untested minor series.
  */
 export const WRITE_VERSION_CAPS: Record<Backend, string> = {
   pi: "2.0.0",
-  codex: "0.170.0",
+  codex: "0.178.0",
   claude: "3.0.0",
   grok: "2.0.0",
   antigravity: "2.0.0",
@@ -38,7 +38,10 @@ const parseTriple = (version: string) => {
   return match ? (match[0].split(".").map(Number) as [number, number, number]) : undefined;
 };
 
-const compareTriples = (a: number[], b: number[]) =>
+const compareTriples = (
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+) =>
   a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
 /**

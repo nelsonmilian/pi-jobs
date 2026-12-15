@@ -1,8 +1,8 @@
 import { supervise } from "../process.ts";
 import type { SupervisedProcess } from "../process.ts";
-import { command, diagnostic, redact } from "../advisor-support.mjs";
+import { command, diagnostic, redact } from "../advisor-support.ts";
 import type { Backend, Outcome, RunContext, RunEvent, RunResult, RunSpec, UsageTotals } from "../types.ts";
-import { number, failed, usage, textContent } from "./shared.ts";
+import { isRecord, failed, usage, textContent } from "./shared.ts";
 import type { Prepared } from "./prepare.ts";
 
 export async function runProtocol(
@@ -13,7 +13,7 @@ export async function runProtocol(
 ): Promise<RunResult> {
   let terminal: RunResult | undefined,
     answer = "",
-    lastMessage: any,
+    lastMessage: Record<string, unknown> | undefined,
     statsStarted = false,
     model: string | undefined,
     effort: string | undefined,
@@ -37,9 +37,10 @@ export async function runProtocol(
       "cacheWriteTokens",
       "costUsd",
     ] as const) {
-      const known = [...messageUsage.values()].flatMap((value) =>
-        value[field] === undefined ? [] : [value[field]!],
-      );
+      const known = [...messageUsage.values()].flatMap((value) => {
+        const found = value[field];
+        return found === undefined ? [] : [found];
+      });
       if (known.length)
         totals[field] = known.reduce((sum, value) => sum + value, 0);
     }
@@ -48,7 +49,7 @@ export async function runProtocol(
   const pending = new Map<
     string,
     {
-      resolve: (value: any) => void;
+      resolve: (value: Record<string, unknown>) => void;
       reject: (error: Error) => void;
       timer: ReturnType<typeof setTimeout>;
     }
@@ -71,8 +72,11 @@ export async function runProtocol(
     emit({ type: "finished", outcome: result.outcome });
     if (backend !== "pi") proc.finish();
   };
-  const request = (type: string, extra: Record<string, unknown> = {}) =>
-    new Promise<any>((resolve, reject) => {
+  const request = (
+    type: string,
+    extra: Record<string, unknown> = {},
+  ) =>
+    new Promise<Record<string, unknown>>((resolve, reject) => {
       const id = `${spec.runId}-${++serial}`;
       const timer = setTimeout(() => {
         pending.delete(id);
@@ -90,7 +94,10 @@ export async function runProtocol(
   const piSettled = async () => {
     if (statsStarted) return;
     statsStarted = true;
-    const reason = lastMessage?.stopReason;
+    const reason =
+      typeof lastMessage?.stopReason === "string"
+        ? lastMessage.stopReason
+        : undefined;
     const text = textContent(lastMessage?.content);
     const outcome: Outcome =
       reason === "aborted"
@@ -98,7 +105,7 @@ export async function runProtocol(
         : reason === "stop" && text.trim()
           ? "succeeded"
           : "failed";
-    complete({
+    const result: RunResult = {
       outcome,
       text,
       usage: partialUsage(),
@@ -112,72 +119,74 @@ export async function runProtocol(
             },
           }
         : {}),
-    });
+    };
+    complete(result);
     try {
       const stats = await request("get_session_stats");
-      terminal!.usage = usage(stats.tokens, stats.cost);
-      emit({ type: "usage", totals: terminal!.usage });
+      result.usage = usage(stats.tokens, stats.cost);
+      emit({ type: "usage", totals: result.usage });
     } catch {
-      terminal!.warnings = [
+      result.warnings = [
         "Final session usage unavailable; assistant message usage may be incomplete.",
       ];
-      terminal!.usage.completeness = "interim";
+      result.usage.completeness = "interim";
     }
     proc.finish();
   };
   const receive = (line: string) => {
-    let record: any;
+    let parsed: unknown;
     if (backend === "grok") {
       grokBuffer += line + "\n";
       if (Buffer.byteLength(grokBuffer) > 1024 * 1024)
         throw Error("Grok result exceeds capture limit.");
       try {
-        record = JSON.parse(grokBuffer);
+        parsed = JSON.parse(grokBuffer);
       } catch {
         return;
       }
-    } else record = JSON.parse(line);
-    if (!record || typeof record !== "object" || Array.isArray(record))
-      throw Error("Invalid protocol object.");
+    } else parsed = JSON.parse(line);
+    if (!isRecord(parsed)) throw Error("Invalid protocol object.");
+    const record = parsed;
     if (backend === "pi") {
       if (record.type === "response") {
-        const waiter = pending.get(record.id);
-        if (!waiter) return;
+        const id = typeof record.id === "string" ? record.id : undefined;
+        const waiter = id ? pending.get(id) : undefined;
+        if (!id || !waiter) return;
         clearTimeout(waiter.timer);
-        pending.delete(record.id);
-        record.success
-          ? waiter.resolve(record.data ?? {})
-          : waiter.reject(Error("CLI command rejected."));
+        pending.delete(id);
+        if (record.success)
+          waiter.resolve(isRecord(record.data) ? record.data : {});
+        else waiter.reject(Error("CLI command rejected."));
         return;
       }
+      const message = isRecord(record.message) ? record.message : undefined;
       if (
         record.type === "message_start" &&
-        record.message?.role === "assistant"
+        message?.role === "assistant"
       )
         messageOrdinal++;
-      if (
-        record.type === "message_end" &&
-        record.message?.role === "assistant"
-      ) {
-        lastMessage = record.message;
-        if (record.message.usage)
-          messageUsage.set(messageOrdinal, usage(record.message.usage));
+      if (record.type === "message_end" && message?.role === "assistant") {
+        lastMessage = message;
+        if (isRecord(message.usage))
+          messageUsage.set(messageOrdinal, usage(message.usage));
       }
       if (record.type === "tool_execution_start")
         emit({
           type: "progress",
           category: "tool",
-          text: String(record.toolName ?? "tool"),
+          text: typeof record.toolName === "string" ? record.toolName : "tool",
         });
-      if (
-        record.type === "message_update" &&
-        record.assistantMessageEvent?.type === "text_delta"
-      )
-        emit({
-          type: "progress",
-          category: "text",
-          text: String(record.assistantMessageEvent.delta ?? ""),
-        });
+      if (record.type === "message_update") {
+        const update = isRecord(record.assistantMessageEvent)
+          ? record.assistantMessageEvent
+          : undefined;
+        if (update?.type === "text_delta")
+          emit({
+            type: "progress",
+            category: "text",
+            text: typeof update.delta === "string" ? update.delta : "",
+          });
+      }
       if (record.type === "agent_settled")
         settling ??= piSettled().catch(() => {
           complete(failed("protocol_error", "Pi finalization failed."));
@@ -188,21 +197,25 @@ export async function runProtocol(
     if (terminal) return;
     if (backend === "codex") {
       if (record.type === "thread.started") {
-        nativeId = record.thread_id;
+        nativeId =
+          typeof record.thread_id === "string" ? record.thread_id : undefined;
         emit({ type: "accepted", nativeId });
       }
       if (record.type === "item.completed") {
-        const item = record.item;
-        if (item?.type === "agent_message" && typeof item.text === "string")
+        const item = isRecord(record.item) ? record.item : undefined;
+        const itemType =
+          typeof item?.type === "string" ? item.type : undefined;
+        if (itemType === "agent_message" && typeof item?.text === "string")
           answer = item.text;
         emit({
           type: "progress",
-          category: item?.type === "agent_message" ? "text" : "tool",
+          category: itemType === "agent_message" ? "text" : "tool",
           text:
-            item?.type === "agent_message"
+            itemType === "agent_message"
               ? answer
-              : String(item?.type ?? "item"),
-          nativeItemId: item?.id,
+              : (itemType ?? "item"),
+          nativeItemId:
+            typeof item?.id === "string" ? item.id : undefined,
         });
       }
       if (record.type === "turn.completed")
@@ -223,20 +236,25 @@ export async function runProtocol(
         complete(failed("native_failure", diagnostic(JSON.stringify(record))));
     } else if (backend === "claude") {
       if (record.type === "system" && record.subtype === "init") {
-        model = record.model;
-        nativeId = record.session_id;
+        model = typeof record.model === "string" ? record.model : undefined;
+        nativeId =
+          typeof record.session_id === "string"
+            ? record.session_id
+            : undefined;
         emit({ type: "accepted", nativeId });
         emit({ type: "configuration", model, evidence: "reported" });
       }
-      if (record.type === "assistant")
+      if (record.type === "assistant") {
+        const message = isRecord(record.message) ? record.message : undefined;
         emit({
           type: "progress",
           category: "text",
-          text: textContent(record.message?.content),
+          text: textContent(message?.content),
         });
+      }
       if (record.type === "result")
         complete(
-          !record.is_error &&
+          record.is_error !== true &&
             record.subtype === "success" &&
             typeof record.result === "string" &&
             record.result.trim()
@@ -263,18 +281,36 @@ export async function runProtocol(
       );
     } else {
       if (record.event === "init") {
-        model = record.init?.model ?? record.model;
-        nativeId = record.init?.session_id ?? record.session_id;
+        const init = isRecord(record.init) ? record.init : undefined;
+        model =
+          typeof init?.model === "string"
+            ? init.model
+            : typeof record.model === "string"
+              ? record.model
+              : undefined;
+        nativeId =
+          typeof init?.session_id === "string"
+            ? init.session_id
+            : typeof record.session_id === "string"
+              ? record.session_id
+              : undefined;
         emit({ type: "accepted", nativeId });
       }
-      if (record.event === "step_update")
+      if (record.event === "step_update") {
+        const update = isRecord(record.step_update)
+          ? record.step_update
+          : undefined;
         emit({
           type: "progress",
           category: "text",
-          text: String(record.step_update?.text_delta ?? "step update"),
+          text:
+            typeof update?.text_delta === "string"
+              ? update.text_delta
+              : "step update",
         });
+      }
       if (record.event === "result") {
-        const result = record.result;
+        const result = isRecord(record.result) ? record.result : undefined;
         complete(
           result?.status === "SUCCESS" &&
             !result.error &&
@@ -320,9 +356,15 @@ export async function runProtocol(
       context.signal.throwIfAborted();
       if (backend === "pi") {
         const state = await request("get_state");
-        model = state.model?.id;
-        effort = state.thinkingLevel ?? effort;
-        nativeId = state.sessionId;
+        const stateModel = isRecord(state.model) ? state.model : undefined;
+        model =
+          typeof stateModel?.id === "string" ? stateModel.id : undefined;
+        effort =
+          typeof state.thinkingLevel === "string"
+            ? state.thinkingLevel
+            : effort;
+        nativeId =
+          typeof state.sessionId === "string" ? state.sessionId : undefined;
         emit({ type: "configuration", model, effort, evidence: "reported" });
         context.signal.throwIfAborted();
         const accepted = await request("prompt", { message: spec.prompt });

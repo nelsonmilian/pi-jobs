@@ -1,4 +1,16 @@
 import { dirname, join } from "node:path";
+import type { Backend } from "./types.ts";
+
+type Provider = Backend | "gemini";
+
+export interface CommandSelection {
+  model?: string | undefined;
+  reasoning?: string | undefined;
+  mode?: "research" | "workspace" | undefined;
+  write?: boolean | undefined;
+  readRoots?: string[] | undefined;
+  writeRoots?: string[] | undefined;
+}
 
 const agySettings = JSON.stringify({
   toolPermission: "request-review",
@@ -20,7 +32,10 @@ const agySettings = JSON.stringify({
 // A selection is spliced into argv, so it may never look like a flag or a path.
 const selectionToken = /^[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,79}$/;
 
-export function checkSelection(value, field) {
+export function checkSelection(
+  value: unknown,
+  field: string,
+): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "string" || !selectionToken.test(value)) {
     throw new Error(
@@ -30,7 +45,11 @@ export function checkSelection(value, field) {
   return value;
 }
 
-export function command(provider, promptFile, selection = {}) {
+export function command(
+  provider: Provider,
+  promptFile: string,
+  selection: CommandSelection = {},
+): string[] {
   const model = checkSelection(selection.model, "model");
   const reasoning = checkSelection(selection.reasoning, "reasoning");
   const modelArgs = model ? ["--model", model] : [];
@@ -68,12 +87,8 @@ export function command(provider, promptFile, selection = {}) {
         [
           "web_search",
           "web_fetch",
-          "x_search",
-          "XSearch",
           ...(workspace ? ["read_file", "list_dir", "grep"] : []),
-          ...(write
-            ? ["run_terminal_cmd", "search_replace", "write_file"]
-            : []),
+          ...(write ? ["run_terminal_cmd", "search_replace", "write"] : []),
         ].join(","),
         ...[
           "MCPTool",
@@ -165,6 +180,9 @@ export function command(provider, promptFile, selection = {}) {
       ];
     case "antigravity":
     case "gemini":
+      // Antigravity's terms permit calling the unmodified CLI in headless mode
+      // from another harness. Keep using its supported stream-json interface;
+      // never read its credentials or call the underlying model API directly.
       return [
         "--sandbox",
         "--input-format",
@@ -204,7 +222,7 @@ export function command(provider, promptFile, selection = {}) {
 }
 
 // Never return raw stderr or diagnostic JSON: it can contain auth URLs/tokens.
-export function diagnostic(raw) {
+export function diagnostic(raw: string): string {
   if (
     /unauthorized|authentication|not logged|login|api.?key|oauth|401/i.test(raw)
   )
@@ -220,7 +238,7 @@ export function diagnostic(raw) {
   return "CLI reported an error (raw diagnostics withheld to avoid exposing credentials).";
 }
 
-export function redact(text, env) {
+export function redact(text: string, env: NodeJS.ProcessEnv): string {
   for (const [key, value] of Object.entries(env)) {
     if (
       /token|secret|password|api.?key|authorization/i.test(key) &&

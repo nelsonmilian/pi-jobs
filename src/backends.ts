@@ -1,5 +1,5 @@
-import type { Backend, JobRequest } from "./types.ts";
-import { checkSelection } from "./advisor-support.mjs";
+import { isBackend, type Backend, type JobRequest } from "./types.ts";
+import { checkSelection } from "./advisor-support.ts";
 
 /** Executors are distinct from the model providers configured inside Pi. */
 export const backendCatalog = [
@@ -46,7 +46,7 @@ export const backendCatalog = [
     workspaceWrite: true,
     auth: "Grok CLI authentication",
     tools:
-      "Native web search, fetching and X search plus workspace tools with native CLI sandbox/permission controls",
+      "Native web search and fetching plus workspace tools with native CLI sandbox/permission controls",
     interface: "JSON result",
     model: "Grok CLI model identifier",
   },
@@ -64,6 +64,13 @@ export const backendCatalog = [
   },
 ] as const;
 export type BackendDescription = (typeof backendCatalog)[number];
+// Compile-time coverage: every Backend must have a catalog description.
+export const backendCatalogCoversAll: Exclude<
+  Backend,
+  (typeof backendCatalog)[number]["id"]
+> extends never
+  ? true
+  : never = true;
 
 export function resolveBackends(values: readonly string[] = ["pi"]): Backend[] {
   if (!values.length || values.length > 5)
@@ -75,21 +82,25 @@ export function resolveBackends(values: readonly string[] = ["pi"]): Backend[] {
     throw Error(
       "Choose each backend once; gemini is an alias for antigravity.",
     );
-  if (
-    resolved.some(
-      (value) => !backendCatalog.some((backend) => backend.id === value),
-    )
-  )
-    throw Error(
-      "Unknown backend; use pi, codex, claude, grok, or antigravity.",
-    );
-  return resolved as Backend[];
+  const checked: Backend[] = [];
+  for (const value of resolved) {
+    if (!isBackend(value))
+      throw Error(
+        "Unknown backend; use pi, codex, claude, grok, or antigravity.",
+      );
+    checked.push(value);
+  }
+  return checked;
 }
 
 /** Validate policy before admission, including direct runtime callers. */
 export function normalizeRequest(
   input: JobRequest,
-): JobRequest & { kind: "worker" | "advisor"; backends: Backend[] } {
+): JobRequest & {
+  kind: "worker" | "advisor";
+  backends: Backend[];
+  mode: "workspace" | "research";
+} {
   const request = structuredClone(input);
   // Internal compatibility for existing callers and regression fixtures; the public tool only uses backends.
   const backends = resolveBackends(
@@ -127,7 +138,7 @@ export function normalizeRequest(
     const value = request[field];
     if (value && typeof value === "object")
       for (const key of Object.keys(value))
-        if (!backends.includes(key as Backend))
+        if (!isBackend(key) || !backends.includes(key))
           throw Error(
             `${field} map names an unselected backend: ${key}. Use backend names, not Pi model-provider names.`,
           );

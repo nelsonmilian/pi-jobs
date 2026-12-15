@@ -24,7 +24,7 @@ import {
   unreadResults,
 } from "./presentation.ts";
 import type { PanelFilter } from "./presentation.ts";
-import type { JobSnapshot } from "./types.ts";
+import { BACKEND_IDS, type JobSnapshot } from "./types.ts";
 
 const Selection = Type.Union([
   Type.String({ maxLength: 160 }),
@@ -101,13 +101,7 @@ const Parameters = Type.Object({
   ),
   backends: Type.Optional(
     Type.Array(
-      Type.Union([
-        Type.Literal("pi"),
-        Type.Literal("codex"),
-        Type.Literal("claude"),
-        Type.Literal("grok"),
-        Type.Literal("antigravity"),
-      ]),
+      Type.Union(BACKEND_IDS.map((id) => Type.Literal(id))),
       {
         minItems: 1,
         maxItems: 5,
@@ -126,6 +120,22 @@ const toolResult = (
   content: [{ type: "text" as const, text }],
   details: { ...(job ? { job } : {}), ...(backends ? { backends } : {}) },
 });
+
+const callSummary = (args: unknown): string => {
+  const record =
+    typeof args === "object" && args !== null && !Array.isArray(args)
+      ? (args as Record<string, unknown>)
+      : {};
+  const action =
+    typeof record.action === "string" ? record.action : "start";
+  const target =
+    typeof record.jobId === "string"
+      ? record.jobId
+      : typeof record.task === "string"
+        ? record.task
+        : "";
+  return `${action} · ${plain(target).slice(0, 90)}`;
+};
 
 /** Pad a line to the panel width so its background covers the full row. */
 export const padTo = (text: string, width: number) =>
@@ -284,7 +294,7 @@ export default function registerJobs(pi: ExtensionAPI) {
           const seen = report(job, params.maxChars, { unreadFirst: true });
           // The text was just handed over, so it counts as read the same way `wait`
           // counts it. Otherwise a status read still earns a completion pointer.
-          if (owner.owns(job.id)) owner.acknowledge(job.id, seen.returnedIds);
+          owner.acknowledge(job.id, seen.returnedIds);
           return toolResult(seen.text, job);
         }
         if (!jobId) throw Error(`${action} requires jobId.`);
@@ -332,10 +342,7 @@ export default function registerJobs(pi: ExtensionAPI) {
     return {
       renderCall: (args, theme) =>
         new Text(
-          theme.fg(
-            "toolTitle",
-            `${name} ${String((args as any).action ?? "start")} · ${plain(String((args as any).jobId ?? (args as any).task ?? "")).slice(0, 90)}`,
-          ),
+          theme.fg("toolTitle", `${name} ${callSummary(args)}`),
           0,
           0,
         ),

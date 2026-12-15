@@ -26,11 +26,15 @@ test("every backend has a floor below its cap", () => {
   }
 });
 
-test("the versions installed on this machine are admitted", () => {
-  // Refusing these three was the practical failure the range replaced.
+test("the current validated CLI releases are admitted", () => {
   assert.equal(writeVersionSupported("pi", "1.5.2"), true);
-  assert.equal(writeVersionSupported("codex", "codex-cli 0.169.0"), true);
-  assert.equal(writeVersionSupported("claude", "2.1.325 (Claude Code)"), true);
+  assert.equal(writeVersionSupported("codex", "codex-cli 0.177.4"), true);
+  assert.equal(writeVersionSupported("claude", "2.1.347 (Claude Code)"), true);
+  assert.equal(
+    writeVersionSupported("grok", "grok 1.0.77 (50ca579fa996) [stable]"),
+    true,
+  );
+  assert.equal(writeVersionSupported("antigravity", "1.5.31"), true);
 });
 
 test("the floor is inclusive and the cap is exclusive", () => {
@@ -39,10 +43,11 @@ test("the floor is inclusive and the cap is exclusive", () => {
   assert.equal(writeVersionSupported("claude", "3.0.0"), false);
   assert.equal(writeVersionSupported("pi", "1.99.0"), true);
   assert.equal(writeVersionSupported("pi", "2.0.0"), false);
-  // Codex ships 0.x, so its headroom is two minor series, not a whole major.
+  // Codex ships 0.x, so its cap stays on the next untested minor series.
   assert.equal(writeVersionSupported("codex", "0.168.0"), true);
-  assert.equal(writeVersionSupported("codex", "0.169.9"), true);
-  assert.equal(writeVersionSupported("codex", "0.170.0"), false);
+  assert.equal(writeVersionSupported("codex", "0.177.4"), true);
+  assert.equal(writeVersionSupported("codex", "0.177.9"), true);
+  assert.equal(writeVersionSupported("codex", "0.178.0"), false);
 });
 
 test("a build older than the floor is refused", () => {
