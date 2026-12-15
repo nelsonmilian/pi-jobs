@@ -1,13 +1,12 @@
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { supervise } from "../process.ts";
-import { command } from "../cli-support.ts";
-import type { AdapterProfile, Backend } from "../types.ts";
-import { failed } from "./shared.ts";
+import type { AdapterProfile, Backend, BuiltinBackend } from "../types.ts";
 
-export const executable = (backend: Backend) =>
+export const executable = (backend: BuiltinBackend) =>
   backend === "antigravity" ? "agy" : backend;
-const capabilities = (backend: Backend): AdapterProfile["capabilities"] => ({
+const capabilities = (
+  backend: BuiltinBackend,
+): AdapterProfile["capabilities"] => ({
   progress: "events",
   cancellation:
     backend === "pi"
@@ -21,19 +20,27 @@ const capabilities = (backend: Backend): AdapterProfile["capabilities"] => ({
   resume: false,
 });
 
-/** Probes run no model turn and never receive task text. Cached by adapter instance. */
-export async function probeCLI(
-  backend: Backend,
-  env: NodeJS.ProcessEnv = process.env,
-  signal?: AbortSignal,
+export interface ProbeExecutableOptions {
+  backend: Backend;
+  executable: string;
+  helpArgs?: readonly string[];
+  requiredFlags: readonly string[];
+  capabilities: AdapterProfile["capabilities"];
+  env?: NodeJS.ProcessEnv;
+  signal?: AbortSignal;
+}
+
+export async function probeExecutable(
+  options: ProbeExecutableOptions,
 ): Promise<AdapterProfile> {
-  const capture = async (args: string[]) => {
-    signal?.throwIfAborted();
+  const env = options.env ?? process.env;
+  const capture = async (args: readonly string[]) => {
+    options.signal?.throwIfAborted();
     let output = "";
     const proc = supervise(
       {
-        command: executable(backend),
-        args,
+        command: options.executable,
+        args: [...args],
         cwd: tmpdir(),
         env,
         graceMs: 100,
@@ -46,13 +53,13 @@ export async function probeCLI(
       },
     );
     const abort = () => void proc.stop();
-    signal?.addEventListener("abort", abort, { once: true });
-    if (signal?.aborted) abort();
+    options.signal?.addEventListener("abort", abort, { once: true });
+    if (options.signal?.aborted) abort();
     const timer = setTimeout(abort, 5000);
     const result = await proc.closed;
     clearTimeout(timer);
-    signal?.removeEventListener("abort", abort);
-    signal?.throwIfAborted();
+    options.signal?.removeEventListener("abort", abort);
+    options.signal?.throwIfAborted();
     if (result.error || result.code !== 0 || !result.cleanupConfirmed)
       throw Error(
         "CLI capability probe failed. Check installation separately.",
@@ -60,10 +67,32 @@ export async function probeCLI(
     return output + result.stderr;
   };
   const version = await capture(["--version"]);
-  const help = await capture(
-    backend === "codex" ? ["exec", "--help"] : ["--help"],
+  const help = await capture(options.helpArgs ?? ["--help"]);
+  const missing = options.requiredFlags.filter(
+    (flag) => !help.includes(flag),
   );
-  const required: Record<Backend, string[]> = {
+  if (missing.length)
+    throw Object.assign(
+      Error(
+        `unsupported_cli_version: ${options.backend} does not advertise ${missing.join(", ")}.`,
+      ),
+      { code: "unsupported_cli_version", missing },
+    );
+  return {
+    backend: options.backend,
+    version: version.trim().slice(0, 120),
+    executable: options.executable,
+    capabilities: options.capabilities,
+  };
+}
+
+/** Probes run no model turn and never receive task text. Cached by adapter instance. */
+export async function probeCLI(
+  backend: BuiltinBackend,
+  env: NodeJS.ProcessEnv = process.env,
+  signal?: AbortSignal,
+): Promise<AdapterProfile> {
+  const required: Record<BuiltinBackend, string[]> = {
     pi: [
       "--mode",
       "--no-session",
@@ -129,19 +158,13 @@ export async function probeCLI(
       "--disable-slash-commands",
     ],
   };
-  const missing = required[backend].filter((flag) => !help.includes(flag));
-  if (missing.length)
-    throw Object.assign(
-      Error(
-        `unsupported_cli_version: ${backend} does not advertise ${missing.join(", ")}.`,
-      ),
-      { code: "unsupported_cli_version", missing },
-    );
-  return {
+  return probeExecutable({
     backend,
-    version: version.trim().slice(0, 120),
     executable: executable(backend),
+    helpArgs: backend === "codex" ? ["exec", "--help"] : ["--help"],
+    requiredFlags: required[backend],
     capabilities: capabilities(backend),
-  };
+    env,
+    ...(signal ? { signal } : {}),
+  });
 }
-

@@ -218,6 +218,10 @@ A quarantined lease stays until you clear it. When a writer cannot confirm proce
 
 Native editing smoke checks use disposable repositories and verify actual files and cleanup. On 2026-12-15, Codex 0.177.4, Claude Code 2.1.347, Antigravity 1.5.31, and Grok 1.0.77 passed live write checks on macOS. Read-only smoke, edit-denial, and cancellation checks also passed for those builds. Linux native-CLI integration remains unverified.
 
+## Custom CLI backends
+
+Built-in backends are `pi`, `codex`, `claude`, `grok`, and `antigravity`. Additional CLI agents can be registered without editing Pi Jobs by listing local adapter modules in `~/.pi/agent/jobs-backends.json`; the same file can disable backends or override timeout limits. `jobs {"action":"backends"}` lists enabled backends and any config warnings. See [custom CLI backends](docs/backends.md) for the config schema, module contract, and Muse Code example.
+
 ## Planned batch inference
 
 The next design adds `execution:"batch"` for asynchronous provider-managed inference, starting with OpenRouter. It includes persistent tracking across Pi sessions, per-request results, safe recovery after uncertain submissions, and honest provider cancellation capabilities. It is **not implemented in the current tool schema**; a `:batch` model suffix alone does not enable it. See [the batch-jobs design](docs/batch-jobs.md) for the proposed API, state machines, storage, and implementation sequence.

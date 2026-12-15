@@ -1,14 +1,16 @@
-import type { AdapterProfile, Backend, CliAdapter } from "../types.ts";
+import type { AdapterProfile, CliAdapter, BuiltinBackend } from "../types.ts";
 import { failed } from "./shared.ts";
 import { probeCLI } from "./probe.ts";
 import { prepareCLI } from "./prepare.ts";
 import { UNTESTED_WRITE_ENV, writeVersionSupported, writeGateMessage, acceptsUntestedWrite } from "./write-gate.ts";
 import { runProtocol } from "./protocol.ts";
+import { createPiAdapter } from "../backends/pi.ts";
 
-export function createAdapter(
-  backend: Backend,
+export function createBuiltinAdapter(
+  backend: BuiltinBackend,
   env: NodeJS.ProcessEnv = process.env,
 ): CliAdapter {
+  if (backend === "pi") return createPiAdapter(env);
   let profile: AdapterProfile | undefined;
   const probe = async (signal?: AbortSignal) =>
     profile ?? (profile = await probeCLI(backend, env, signal));
@@ -54,10 +56,11 @@ export function createAdapter(
     },
   };
 }
-export const createAdapters = (): Record<Backend, CliAdapter> => ({
-  pi: createAdapter("pi"),
-  codex: createAdapter("codex"),
-  claude: createAdapter("claude"),
-  grok: createAdapter("grok"),
-  antigravity: createAdapter("antigravity"),
+export const createAdapter = createBuiltinAdapter;
+export const createAdapters = (): Record<BuiltinBackend, CliAdapter> => ({
+  pi: createBuiltinAdapter("pi"),
+  codex: createBuiltinAdapter("codex"),
+  claude: createBuiltinAdapter("claude"),
+  grok: createBuiltinAdapter("grok"),
+  antigravity: createBuiltinAdapter("antigravity"),
 });

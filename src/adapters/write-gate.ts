@@ -1,4 +1,4 @@
-import type { Backend } from "../types.ts";
+import type { Backend, BuiltinBackend } from "../types.ts";
 import { number } from "./shared.ts";
 
 /**
@@ -7,7 +7,7 @@ import { number } from "./shared.ts";
  * WRITE_VERSION_CAPS, exclusive. A floor rises only after live write
  * validation, recorded through the release checklist.
  */
-export const TESTED_WRITE_VERSIONS: Record<Backend, string> = {
+export const TESTED_WRITE_VERSIONS: Record<BuiltinBackend, string> = {
   pi: "1.5.0",
   codex: "0.167.0",
   claude: "2.1.319",
@@ -21,7 +21,7 @@ export const TESTED_WRITE_VERSIONS: Record<Backend, string> = {
  * hence one major of headroom. Codex ships 0.x, where a minor bump is allowed
  * to break, so its cap stays on the next untested minor series.
  */
-export const WRITE_VERSION_CAPS: Record<Backend, string> = {
+export const WRITE_VERSION_CAPS: Record<BuiltinBackend, string> = {
   pi: "2.0.0",
   codex: "0.178.0",
   claude: "3.0.0",
@@ -53,8 +53,12 @@ export const writeVersionSupported = (
   version: string,
 ): boolean => {
   const found = parseTriple(version);
-  const floor = parseTriple(TESTED_WRITE_VERSIONS[backend]);
-  const cap = parseTriple(WRITE_VERSION_CAPS[backend]);
+  const floor = parseTriple(
+    TESTED_WRITE_VERSIONS[backend as BuiltinBackend],
+  );
+  const cap = parseTriple(
+    WRITE_VERSION_CAPS[backend as BuiltinBackend],
+  );
   return (
     !!found &&
     !!floor &&
@@ -64,8 +68,12 @@ export const writeVersionSupported = (
   );
 };
 
-export const writeGateMessage = (backend: Backend, version: string) =>
-  `Workspace writes are validated for ${backend} from ${TESTED_WRITE_VERSIONS[backend]} up to ${WRITE_VERSION_CAPS[backend]}, exclusive. Detected: ${version || "an unreadable version string"}. Set ${UNTESTED_WRITE_ENV}=1 to write on this build anyway.`;
+export const writeGateMessage = (backend: Backend, version: string) => {
+  const builtin = backend as BuiltinBackend;
+  const floor = TESTED_WRITE_VERSIONS[builtin];
+  const cap = WRITE_VERSION_CAPS[builtin];
+  return `Workspace writes are validated for ${backend} from ${floor ?? "unvalidated"} up to ${cap ?? "unvalidated"}, exclusive. Detected: ${version || "an unreadable version string"}. Set ${UNTESTED_WRITE_ENV}=1 to write on this build anyway.`;
+};
 
 export const acceptsUntestedWrite = (env: NodeJS.ProcessEnv) =>
   ["1", "true", "yes"].includes((env[UNTESTED_WRITE_ENV] ?? "").toLowerCase());

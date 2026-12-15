@@ -42,7 +42,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "check": "npm run typecheck && npm test",
     "test:live": "node test/live-smoke.mjs --live",
-    "test:workspace": "node test/live-workspace.mjs --live"
+    "test:workspace": "node test/live-workspace.mjs --live",
+    "test:module": "node test/live-backend-module.mjs --live --write"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",

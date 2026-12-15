@@ -4,6 +4,9 @@
 
 ### Changed
 
+- Added a `BackendRegistry` and `<agentDir>/jobs-backends.json` config for user adapter modules, disabled backends, and per-backend timeout overrides. Backend IDs are validated IDs rather than a closed enum, so configured CLI agents can be used without core changes; see `docs/backends.md`.
+- Ported Pi to a standalone `BackendDefinition` in `src/backends/pi.ts`, backed by the shared `runCliProtocol` driver in `src/adapters/driver.ts`. `src/backend-api.ts` exposes the module-facing types and Pi helpers. A configured `pi-proof` module passed live read and disposable-repository write jobs through the existing Pi/OpenRouter authentication.
+- Hardened backend config loading and admission: modules register atomically, aliases reject collisions, changed modules bypass the import cache on reload, passed env reaches built-in adapters, timeout overrides cap at 3600000, and request admission enforces backend modes plus workspace read/write capabilities.
 - Added workflow and executor diagrams at `docs/workflow.png` and `docs/backends.png`.
 - Job metadata, reports, and action logs are written under `<agentDir>/jobs/`, which also reserves `jobs/batches/` for the planned batch store.
 

@@ -1,14 +1,21 @@
-export const BACKEND_IDS = [
+export const BUILTIN_BACKEND_IDS = [
   "pi",
   "codex",
   "claude",
   "grok",
   "antigravity",
 ] as const;
-export type Backend = (typeof BACKEND_IDS)[number];
-export const isBackend = (value: unknown): value is Backend =>
+export type BuiltinBackend = (typeof BUILTIN_BACKEND_IDS)[number];
+/** Runtime backend IDs are registered at startup, so this is an open string type. */
+export type Backend = string;
+export const BACKEND_ID_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
+export const isValidBackendId = (value: unknown): value is Backend =>
+  typeof value === "string" && BACKEND_ID_PATTERN.test(value);
+export const isBuiltinBackend = (value: unknown): value is BuiltinBackend =>
   typeof value === "string" &&
-  (BACKEND_IDS as readonly string[]).includes(value);
+  (BUILTIN_BACKEND_IDS as readonly string[]).includes(value);
+/** Compatibility alias for structural snapshot validation. */
+export const isBackend = isValidBackendId;
 export type Outcome =
   | "succeeded"
   | "partial"
@@ -134,6 +141,32 @@ export interface RunContext {
 export interface CliAdapter {
   probe?: () => Promise<AdapterProfile>;
   run: (spec: RunSpec, context: RunContext) => Promise<RunResult>;
+}
+export type BackendMode = "workspace" | "research";
+export interface BackendTimeouts {
+  defaultMs: number;
+  maxMs: number;
+}
+export interface BackendPolicy {
+  id: Backend;
+  label: string;
+  aliases?: readonly string[];
+  modes: readonly BackendMode[];
+  defaultMode?: BackendMode;
+  workspaceRead: boolean;
+  workspaceWrite: boolean;
+  supportsExtraWriteRoots: boolean;
+  timeouts: BackendTimeouts;
+  auth: string;
+  tools: string;
+  interface: string;
+  model: string;
+  researchPromptHint?: string;
+  validateModel?: (value: string) => void;
+}
+export interface BackendDefinition {
+  policy: BackendPolicy;
+  createAdapter: (env: NodeJS.ProcessEnv) => CliAdapter;
 }
 export interface JobRequest {
   mode?: "workspace" | "research" | undefined;

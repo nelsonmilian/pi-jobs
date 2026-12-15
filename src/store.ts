@@ -23,7 +23,7 @@ import {
   isPhase,
   transitionNotification,
 } from "./machine.ts";
-import { isBackend, type JobSnapshot, type NotificationState, type Persistence } from "./types.ts";
+import { isValidBackendId, type JobSnapshot, type NotificationState, type Persistence } from "./types.ts";
 
 export function validId(value: string): string {
   const id = value.trim().replace(/^["'`]+|["'`]+$/g, "");
@@ -189,7 +189,7 @@ const looksLikeSnapshot = (record: Record<string, unknown>): boolean =>
   typeof record.cwd === "string" &&
   typeof record.task === "string" &&
   Array.isArray(record.backends) &&
-  record.backends.every(isBackend) &&
+  record.backends.every(isValidBackendId) &&
   (record.mode === "workspace" || record.mode === "research") &&
   isPhase(record.phase) &&
   isJobStatus(record.status) &&
@@ -203,7 +203,7 @@ const looksLikeSnapshot = (record: Record<string, unknown>): boolean =>
   record.results.every(isResultValue) &&
   isRecord(record.runs) &&
   Object.entries(record.runs).every(
-    ([backend, value]) => isBackend(backend) && isRunViewValue(value),
+    ([backend, value]) => isValidBackendId(backend) && isRunViewValue(value),
   ) &&
   Array.isArray(record.roots) &&
   record.roots.every(isRootChangeValue) &&
@@ -283,7 +283,7 @@ export class JobStore {
         upgradeFields(parsed);
         const backends = parsed.backends ?? parsed.providers;
         parsed.backends =
-          Array.isArray(backends) && backends.every(isBackend)
+          Array.isArray(backends) && backends.every(isValidBackendId)
             ? backends
             : ["pi"];
         parsed.task ??= "";
@@ -316,7 +316,7 @@ export class JobStore {
               const reportBackends = reportRaw.backends ?? reportRaw.providers;
               reportRaw.backends =
                 Array.isArray(reportBackends) &&
-                reportBackends.every(isBackend)
+                reportBackends.every(isValidBackendId)
                   ? reportBackends
                   : record.backends;
               reportRaw.mode =
@@ -418,7 +418,7 @@ export class JobStore {
         cwd: typeof parsed.cwd === "string" ? parsed.cwd : "",
         task: typeof parsed.task === "string" ? parsed.task : "",
         backends:
-          Array.isArray(backends) && backends.every(isBackend)
+          Array.isArray(backends) && backends.every(isValidBackendId)
             ? backends
             : ["pi"],
         phase,

@@ -1,7 +1,7 @@
 import { dirname, join } from "node:path";
-import type { Backend } from "./types.ts";
+import type { BuiltinBackend } from "./types.ts";
 
-type Provider = Backend | "gemini";
+type Provider = BuiltinBackend | "gemini";
 
 export interface CommandSelection {
   model?: string | undefined;

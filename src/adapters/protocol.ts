@@ -1,59 +1,36 @@
 import { supervise } from "../process.ts";
 import type { SupervisedProcess } from "../process.ts";
 import { command, diagnostic, redact } from "../cli-support.ts";
-import type { Backend, Outcome, RunContext, RunEvent, RunResult, RunSpec, UsageTotals } from "../types.ts";
+import type { BuiltinBackend, RunContext, RunEvent, RunResult, RunSpec } from "../types.ts";
 import { isRecord, failed, usage, textContent } from "./shared.ts";
 import type { Prepared } from "./prepare.ts";
 
 export async function runProtocol(
-  backend: Backend,
+  backend: BuiltinBackend,
+  spec: RunSpec,
+  context: RunContext,
+  prepared: Prepared,
+): Promise<RunResult> {
+  if (backend === "pi") {
+    const { runPiProtocol } = await import("../backends/pi.ts");
+    return runPiProtocol(spec, context, prepared);
+  }
+  return runNativeProtocol(backend, spec, context, prepared);
+}
+
+async function runNativeProtocol(
+  backend: Exclude<BuiltinBackend, "pi">,
   spec: RunSpec,
   context: RunContext,
   prepared: Prepared,
 ): Promise<RunResult> {
   let terminal: RunResult | undefined,
     answer = "",
-    lastMessage: Record<string, unknown> | undefined,
-    statsStarted = false,
     model: string | undefined,
     effort: string | undefined,
     nativeId: string | undefined;
   let proc: SupervisedProcess;
-  let serial = 0;
-  let messageOrdinal = 0;
   const grokTools = new Map<string, string>();
-  // `agent_settled` finalizes without being awaited, because the transport stays open
-  // for the stats reply. Keep the promise so the result is read after it finishes.
-  let settling: Promise<void> | undefined;
-  const messageUsage = new Map<number, UsageTotals>();
-  const partialUsage = (): UsageTotals => {
-    const totals: UsageTotals = {
-      completeness: messageUsage.size ? "interim" : "unknown",
-    };
-    for (const field of [
-      "inputTokens",
-      "outputTokens",
-      "cacheReadTokens",
-      "cacheWriteTokens",
-      "costUsd",
-    ] as const) {
-      const known = [...messageUsage.values()].flatMap((value) => {
-        const found = value[field];
-        return found === undefined ? [] : [found];
-      });
-      if (known.length)
-        totals[field] = known.reduce((sum, value) => sum + value, 0);
-    }
-    return totals;
-  };
-  const pending = new Map<
-    string,
-    {
-      resolve: (value: Record<string, unknown>) => void;
-      reject: (error: Error) => void;
-      timer: ReturnType<typeof setTimeout>;
-    }
-  >();
   const emit = (event: RunEvent) =>
     context.emit(
       event.type === "progress"
@@ -70,120 +47,12 @@ export async function runProtocol(
     if (terminal) return;
     terminal = result;
     emit({ type: "finished", outcome: result.outcome });
-    if (backend !== "pi") proc.finish();
-  };
-  const request = (
-    type: string,
-    extra: Record<string, unknown> = {},
-  ) =>
-    new Promise<Record<string, unknown>>((resolve, reject) => {
-      const id = `${spec.runId}-${++serial}`;
-      const timer = setTimeout(() => {
-        pending.delete(id);
-        reject(Error("RPC response timeout."));
-      }, 2000);
-      pending.set(id, { resolve, reject, timer });
-      void proc
-        .write(JSON.stringify({ id, type, ...extra }) + "\n")
-        .catch((error) => {
-          clearTimeout(timer);
-          pending.delete(id);
-          reject(error);
-        });
-    });
-  const piSettled = async () => {
-    if (statsStarted) return;
-    statsStarted = true;
-    const reason =
-      typeof lastMessage?.stopReason === "string"
-        ? lastMessage.stopReason
-        : undefined;
-    const text = textContent(lastMessage?.content);
-    const outcome: Outcome =
-      reason === "aborted"
-        ? "cancelled"
-        : reason === "stop" && text.trim()
-          ? "succeeded"
-          : "failed";
-    const result: RunResult = {
-      outcome,
-      text,
-      usage: partialUsage(),
-      cleanupConfirmed: true,
-      ...(outcome === "failed"
-        ? {
-            error: {
-              code: "native_failure",
-              message:
-                "Pi settled without a successful final assistant message.",
-            },
-          }
-        : {}),
-    };
-    complete(result);
-    try {
-      const stats = await request("get_session_stats");
-      result.usage = usage(stats.tokens, stats.cost);
-      emit({ type: "usage", totals: result.usage });
-    } catch {
-      result.warnings = [
-        "Final session usage unavailable; assistant message usage may be incomplete.",
-      ];
-      result.usage.completeness = "interim";
-    }
     proc.finish();
   };
   const receive = (line: string) => {
     const parsed: unknown = JSON.parse(line);
     if (!isRecord(parsed)) throw Error("Invalid protocol object.");
     const record = parsed;
-    if (backend === "pi") {
-      if (record.type === "response") {
-        const id = typeof record.id === "string" ? record.id : undefined;
-        const waiter = id ? pending.get(id) : undefined;
-        if (!id || !waiter) return;
-        clearTimeout(waiter.timer);
-        pending.delete(id);
-        if (record.success)
-          waiter.resolve(isRecord(record.data) ? record.data : {});
-        else waiter.reject(Error("CLI command rejected."));
-        return;
-      }
-      const message = isRecord(record.message) ? record.message : undefined;
-      if (
-        record.type === "message_start" &&
-        message?.role === "assistant"
-      )
-        messageOrdinal++;
-      if (record.type === "message_end" && message?.role === "assistant") {
-        lastMessage = message;
-        if (isRecord(message.usage))
-          messageUsage.set(messageOrdinal, usage(message.usage));
-      }
-      if (record.type === "tool_execution_start")
-        emit({
-          type: "progress",
-          category: "tool",
-          text: typeof record.toolName === "string" ? record.toolName : "tool",
-        });
-      if (record.type === "message_update") {
-        const update = isRecord(record.assistantMessageEvent)
-          ? record.assistantMessageEvent
-          : undefined;
-        if (update?.type === "text_delta")
-          emit({
-            type: "progress",
-            category: "text",
-            text: typeof update.delta === "string" ? update.delta : "",
-          });
-      }
-      if (record.type === "agent_settled")
-        settling ??= piSettled().catch(() => {
-          complete(failed("protocol_error", "Pi finalization failed."));
-          proc.finish();
-        });
-      return;
-    }
     if (terminal) return;
     if (backend === "codex") {
       if (record.type === "thread.started") {
@@ -392,16 +261,11 @@ export async function runProtocol(
   };
   const abort = () =>
     void proc.stop(
-      backend === "pi"
+      backend === "claude"
         ? async () => {
-            await request("abort");
-            proc.endInput();
+            proc.signal("SIGINT");
           }
-        : backend === "claude"
-          ? async () => {
-              proc.signal("SIGINT");
-            }
-          : undefined,
+        : undefined,
     );
   try {
     if (context.signal.aborted)
@@ -418,61 +282,27 @@ export async function runProtocol(
     const begin = async () => {
       if (proc.pid) await context.onProcess?.(proc.pid);
       context.signal.throwIfAborted();
-      if (backend === "pi") {
-        const state = await request("get_state");
-        const stateModel = isRecord(state.model) ? state.model : undefined;
-        model =
-          typeof stateModel?.id === "string" ? stateModel.id : undefined;
-        effort =
-          typeof state.thinkingLevel === "string"
-            ? state.thinkingLevel
-            : effort;
-        nativeId =
-          typeof state.sessionId === "string" ? state.sessionId : undefined;
-        emit({ type: "configuration", model, effort, evidence: "reported" });
-        context.signal.throwIfAborted();
-        const accepted = await request("prompt", { message: spec.prompt });
-        if (accepted.disposition !== "started") {
-          complete(
-            failed(
-              "prompt_not_started",
-              "Pi did not start the submitted prompt.",
-            ),
-          );
-          proc.finish();
-        } else emit({ type: "accepted", nativeId });
-      } else {
-        await proc.write(prepared.input);
-        proc.endInput();
-        emit({
-          type: "configuration",
-          model: spec.model,
-          effort: spec.effort,
-          evidence: "requested",
-        });
-      }
+      await proc.write(prepared.input);
+      proc.endInput();
+      emit({
+        type: "configuration",
+        model: spec.model,
+        effort: spec.effort,
+        evidence: "requested",
+      });
     };
     const starting = begin().catch((error) => {
       beginError = error;
       return proc.stop();
     });
     const closed = await proc.closed;
-    for (const waiter of pending.values()) {
-      clearTimeout(waiter.timer);
-      waiter.reject(Error("CLI transport closed."));
-    }
-    pending.clear();
     await starting;
-    // Reading `terminal` before `piSettled` resolves returns usage without the
-    // session totals, or without the warning that says those totals are missing.
-    if (settling) await settling;
     let result: RunResult =
       terminal ??
       failed(
         "missing_terminal_result",
         "CLI exited without an authoritative terminal result.",
       );
-    if (!terminal && backend === "pi") result.usage = partialUsage();
     if (closed.error) result = failed(closed.error.code, closed.error.message);
     else if (
       terminal?.outcome === "succeeded" &&

@@ -9,9 +9,8 @@ import {
 import { Box, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { OverlayHandle, TUI } from "@earendil-works/pi-tui";
 import { JobRuntime } from "./runtime.ts";
-import { createAdapters } from "./adapters.ts";
-import { backendCatalog, resolveBackends } from "./backends.ts";
-import type { BackendDescription } from "./backends.ts";
+import { resolveBackends } from "./backends.ts";
+import { loadBackendRegistry } from "./registry.ts";
 import {
   completionPointer,
   jobCardLines,
@@ -22,7 +21,7 @@ import {
   summary,
   unreadResults,
 } from "./presentation.ts";
-import { BACKEND_IDS, type JobSnapshot } from "./types.ts";
+import type { BackendPolicy, JobSnapshot } from "./types.ts";
 
 const Selection = Type.Union([
   Type.String({ maxLength: 160 }),
@@ -63,7 +62,11 @@ const Common = {
     }),
   ),
 };
-const Parameters = Type.Object({
+const createParameters = (backendIds: readonly string[]) => {
+  const backendIdSchema = backendIds.length
+    ? Type.Union(backendIds.map((id) => Type.Literal(id)))
+    : Type.Never();
+  return Type.Object({
   ...Common,
   mode: Type.Optional(
     Type.Union([Type.Literal("workspace"), Type.Literal("research")], {
@@ -107,7 +110,7 @@ const Parameters = Type.Object({
   ),
   backends: Type.Optional(
     Type.Array(
-      Type.Union(BACKEND_IDS.map((id) => Type.Literal(id))),
+      backendIdSchema,
       {
         minItems: 1,
         maxItems: 5,
@@ -118,10 +121,11 @@ const Parameters = Type.Object({
     ),
   ),
 });
+};
 const toolResult = (
   text: string,
   job?: JobSnapshot,
-  backends?: readonly BackendDescription[],
+  backends?: readonly BackendPolicy[],
 ) => ({
   content: [{ type: "text" as const, text }],
   details: { ...(job ? { job } : {}), ...(backends ? { backends } : {}) },
@@ -212,7 +216,9 @@ export const padTo = (text: string, width: number) =>
   text + " ".repeat(Math.max(0, width - visibleWidth(text)));
 
 /** Sole registration surface. Runtime state is scoped to the host session, never module-global. */
-export default function registerJobs(pi: ExtensionAPI) {
+export default async function registerJobs(pi: ExtensionAPI) {
+  const registry = await loadBackendRegistry(getAgentDir());
+  const Parameters = createParameters(registry.ids());
   let runtime: JobRuntime | undefined,
     context: ExtensionContext | undefined,
     tick: ReturnType<typeof setInterval> | undefined;
@@ -260,7 +266,8 @@ export default function registerJobs(pi: ExtensionAPI) {
     runtime = new JobRuntime({
       root: getAgentDir(),
       sessionId,
-      adapters: createAdapters(),
+      adapters: registry.createAdapters(),
+      registry,
       onChange: renderBoard,
       notify: (job) => {
         if (
@@ -306,12 +313,15 @@ export default function registerJobs(pi: ExtensionAPI) {
         const owner = ensure(ctx),
           action = params.action ?? "start";
         const selected = params.backends
-          ? resolveBackends(params.backends)
+          ? resolveBackends(params.backends, registry)
           : undefined;
         if (action === "backends") {
-          const entries = backendCatalog.filter(
-            (backend) => !selected || selected.includes(backend.id),
-          );
+          const entries = registry
+            .catalog()
+            .filter((backend) => !selected || selected.includes(backend.id));
+          const warnings = registry.errors.length
+            ? `\nConfig warnings:\n${registry.errors.map((error) => `- ${error}`).join("\n")}`
+            : "";
           return toolResult(
             entries
               .map(
@@ -319,7 +329,8 @@ export default function registerJobs(pi: ExtensionAPI) {
                   `${backend.id}: ${backend.auth}. ${backend.tools}. Interface: ${backend.interface}. Model: ${backend.model}.`,
               )
               .join("\n") +
-              "\nCapabilities describe configured policy; login availability is checked by each backend when it runs.",
+              "\nCapabilities describe configured policy; login availability is checked by each backend when it runs." +
+              warnings,
             undefined,
             entries,
           );

@@ -15,7 +15,7 @@ Use the `jobs` tool for delegated work within the user's task and authorization.
 - `codex`, `claude`, `grok`, and `antigravity` run each native CLI's own agent, authentication, and tools under that provider's account terms and data-use rules. Do not share accounts, intermediate access for other users, or bypass provider limits. Antigravity may record interactions, so avoid confidential content unless the account's terms allow it.
 - A job can select up to five distinct backends, once each. For multiple Pi agents, start separate jobs. Pi runs workspace jobs only; native CLIs also support research mode.
 
-Use `jobs {"action":"backends"}` when you need capability descriptions. This does not list account-specific models or verify login.
+Use `jobs {"action":"backends"}` when you need capability descriptions. It includes built-ins and configured backends, but does not list account-specific models or verify login. Configured backends follow their registered modes, permissions, and timeout policies; do not assume only the five built-ins exist.
 
 Choose `mode` explicitly:
 

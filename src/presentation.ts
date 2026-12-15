@@ -334,8 +334,10 @@ export function report(
   if (hidden.length)
     text += `[Truncated. ${hidden.length} result${hidden.length === 1 ? "" : "s"} not returned: ${hidden.join(", ")}. Raise maxChars, call again, or read the log.]\n`;
   if (!job.results.length)
-    for (const [provider, run] of Object.entries(job.runs))
+    for (const [provider, run] of Object.entries(job.runs)) {
+      if (!run) continue;
       text += `${provider}: ${run.phase}${run.progress ? " · " + plain(run.progress) : ""}\n`;
+    }
   for (const root of job.roots)
     text += `\nWORKSPACE ${root.dir}: ${root.changed.length} changed, ${root.removed.length} removed${root.complete ? "" : " (observation incomplete)"}\n${[...root.changed, ...root.removed.map((path) => "- " + path)].slice(0, 40).join("\n")}\n${root.attribution}\n`;
   if (job.notes.length) text += "\n" + job.notes.join("\n");
