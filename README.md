@@ -15,10 +15,10 @@ The package declares Pi's host modules in `peerDependencies` and Pi supplies the
 ### From git
 
 ```sh
-pi install git:github.com/nelsonmilian/pi-jobs@v0.2.0
+pi install git:github.com/nelsonmilian/pi-jobs@v0.3.0
 ```
 
-Works once the repository is public. Pi clones the package into its own package directory. Install the tag, not the branch. A pinned git source stays pinned: package updates reconcile the checkout but do not move a configured ref. Pinning a ref that does not exist fails the install, with `Error: git checkout v0.2.0 failed with code 1`.
+Works once the repository is public. Pi clones the package into its own package directory. Install the tag, not the branch. A pinned git source stays pinned: package updates reconcile the checkout but do not move a configured ref. Pinning a ref that does not exist fails the install, with `Error: git checkout v0.3.0 failed with code 1`.
 
 ### For one session
 
@@ -31,7 +31,7 @@ Adds nothing to settings. Pi caches the source under `~/.pi/agent/tmp/extensions
 ### In one project
 
 ```sh
-pi install -l git:github.com/nelsonmilian/pi-jobs@v0.2.0
+pi install -l git:github.com/nelsonmilian/pi-jobs@v0.3.0
 ```
 
 `-l` (or `--local`) writes the entry to `.pi/settings.json`. Pi loads a project entry only after you grant project trust. Without the flag, the entry goes to `~/.pi/agent/settings.json`.
@@ -89,7 +89,7 @@ The manifest declares two resources: the extension at `./index.ts` and the skill
 ```json
 {
   "packages": [
-    { "source": "git:github.com/nelsonmilian/pi-jobs@v0.2.0", "skills": [] }
+    { "source": "git:github.com/nelsonmilian/pi-jobs@v0.3.0", "skills": [] }
   ]
 }
 ```

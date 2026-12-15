@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-15
 
 ### Changed
 
@@ -11,6 +11,12 @@
 - Hardened backend config loading and admission: modules register atomically, aliases reject collisions, changed modules bypass the import cache on reload, passed env reaches built-in adapters, timeout overrides cap at 3600000, and request admission enforces backend modes plus workspace read/write capabilities.
 - Added workflow and executor diagrams at `docs/workflow.png` and `docs/backends.png`.
 - Job metadata, reports, and action logs are written under `<agentDir>/jobs/`, which also reserves `jobs/batches/` for the planned batch store.
+
+### Validation
+
+- `npm run check`: 121 automated tests passed.
+- The live configured-module proof passed read and disposable-repository write jobs through a `pi-proof` module using Pi 1.10.0 and the existing OpenRouter model routing.
+- Read-only live smoke checks passed after the backend module port for Codex 0.177.4, Claude Code 2.1.347, Grok 1.0.77, and Antigravity 1.5.31.
 
 ## 0.2.0 - 2026-12-15
 
