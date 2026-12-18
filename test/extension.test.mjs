@@ -63,6 +63,10 @@ test("installed Pi loader exposes one jobs tool with all execution backends", as
     catalog.details.backends.find((x) => x.id === "grok").workspaceWrite,
     true,
   );
+  // Pi clones message history before each provider request. Tool details must
+  // contain only cloneable data, so backend policies cannot leak functions.
+  const cloned = structuredClone(catalog);
+  assert.deepEqual(cloned.details.backends, catalog.details.backends);
   // detach also prevents launch if the admission gate regresses.
   const queued = definition.execute(
     "queued",

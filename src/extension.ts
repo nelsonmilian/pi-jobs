@@ -122,10 +122,15 @@ const createParameters = (backendIds: readonly string[]) => {
   ),
 });
 };
+type BackendDetail = Omit<BackendPolicy, "validateModel" | "writeGate">;
+const backendDetail = (policy: BackendPolicy): BackendDetail => {
+  const { validateModel: _validateModel, writeGate: _writeGate, ...detail } = policy;
+  return detail;
+};
 const toolResult = (
   text: string,
   job?: JobSnapshot,
-  backends?: readonly BackendPolicy[],
+  backends?: readonly BackendDetail[],
 ) => ({
   content: [{ type: "text" as const, text }],
   details: { ...(job ? { job } : {}), ...(backends ? { backends } : {}) },
@@ -332,7 +337,7 @@ export default async function registerJobs(pi: ExtensionAPI) {
               "\nCapabilities describe configured policy; login availability is checked by each backend when it runs." +
               warnings,
             undefined,
-            entries,
+            entries.map(backendDetail),
           );
         }
         let jobId = params.jobId;
