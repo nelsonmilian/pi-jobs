@@ -76,18 +76,35 @@ export async function runCliProtocol(
       timer: ReturnType<typeof setTimeout>;
     }
   >();
-  const emit = (event: RunEvent) =>
-    context.emit(
-      event.type === "progress"
-        ? {
-            ...event,
-            text:
-              event.category === "text"
-                ? "Generating response"
-                : redact(event.text, prepared.plan.env ?? process.env),
-          }
-        : event,
-    );
+  const emit = (event: RunEvent) => {
+    if (event.type !== "progress") return context.emit(event);
+    const env = prepared.plan.env ?? process.env;
+    if (event.category === "text") {
+      // The phase stays one line in logs and cards; the redacted text goes on for the live output view.
+      const delta = event.delta === undefined ? undefined : redact(event.delta, env);
+      return context.emit({
+        ...event,
+        text: "Generating response",
+        ...(delta === undefined ? {} : { delta }),
+      });
+    }
+    const step = event.step
+      ? {
+          ...event.step,
+          ...(event.step.target === undefined
+            ? {}
+            : { target: redact(event.step.target, env) }),
+          ...(event.step.detail === undefined
+            ? {}
+            : { detail: redact(event.step.detail, env) }),
+        }
+      : undefined;
+    return context.emit({
+      ...event,
+      text: redact(event.text, env),
+      ...(step === undefined ? {} : { step }),
+    });
+  };
   const driverContext: DriverContext = {
     spec,
     context,

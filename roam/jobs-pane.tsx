@@ -19,9 +19,24 @@ import { type SidePartProps, useSessionSide } from "@earendil-works/pi-roam/v1/w
 import { useCallback, useEffect, useState } from "react";
 import type { JobId } from "./contract.ts";
 import { JobSessionPane } from "./contract.web.ts";
+import {
+	BackendIcon,
+	costOf,
+	elapsedOf,
+	firstLine,
+	JobBody,
+	JobHeader,
+	JobLog,
+	markOf,
+	StatusIcon,
+	statusKeyOf,
+	toneOf,
+} from "./job-view.tsx";
 import { messages } from "./messages.ts";
 import { JobsBoard, type JobRow } from "./own.ts";
 import styles from "./jobs-pane.module.css";
+
+export { costOf, elapsedOf, firstLine, markOf } from "./job-view.tsx";
 
 /** The pane for session `session` at its route's job (none: the newest active job, else the newest). */
 export function JobsPane({ session, route }: SidePartProps<JobId | undefined>) {
@@ -125,7 +140,8 @@ function Pane({
 	);
 }
 
-/** One job's row in the list: its mark, its task's first line, its backends, status, elapsed and cost. */
+/** One job's row in the list: its status mark, its task's first line and time, its backends, state and cost, and how
+ * much of its time an active one has used. */
 function JobListRow({
 	job,
 	now,
@@ -137,34 +153,53 @@ function JobListRow({
 	readonly selected: boolean;
 	readonly onSelect: () => void;
 }) {
+	const { t } = useMessages(messages);
+	const active = job.phase !== "settled";
+	const run = job.runs[0];
+	const startedAt = run?.startedAt ?? job.startedAt;
+	const timeoutMs = active ? run?.timeoutMs : undefined;
+	const cost = costOf(job);
 	return (
 		<button
 			aria-current={selected ? "true" : undefined}
-			className={styles.row}
+			className={`${styles.tone} ${styles.row}`}
 			data-job-id={job.id}
 			data-job-phase={job.phase}
 			data-job-selected={selected ? "" : undefined}
 			data-job-status={job.status}
 			data-job-unread={job.unread > 0 ? "" : undefined}
+			data-tone={toneOf(job)}
 			onClick={onSelect}
 			type="button"
 		>
-			<span className={styles.rowTop}>
-				<span className={styles.mark} data-job-mark="">
-					{markOf(job)}
-				</span>
-				<span className={styles.rowName}>{firstLine(job.task)}</span>
-				{job.unread > 0 ? <span className={styles.dot} data-job-dot="" /> : null}
+			<span className={styles.mark} data-job-mark={markOf(job)}>
+				<StatusIcon job={job} size={active ? 16 : 14} />
 			</span>
-			<span className={styles.rowFacts}>
-				{job.backends.join("+")} · {job.phase === "settled" ? job.status : job.phase} · {elapsedOf(job, now)}
-				{costOf(job)}
+			<span className={styles.rowBody}>
+				<span className={styles.rowLine}>
+					<span className={styles.rowName}>{firstLine(job.task)}</span>
+					<span className={styles.rowTime}>{elapsedOf(job, now)}</span>
+				</span>
+				<span className={styles.rowLine}>
+					<span className={styles.rowFacts}>
+						<BackendIcon backend={job.backends[0] ?? "pi"} size={12} />
+						<span className={styles.rowBackends}>{job.backends.join(" + ")}</span>
+						<span className={styles.rowState}>{t(statusKeyOf(job))}</span>
+						{cost ? <span>{cost}</span> : null}
+					</span>
+					{job.unread > 0 ? <span className={styles.dot} data-job-dot="" title={t("unreadCount", job.unread)} /> : null}
+				</span>
+				{timeoutMs !== undefined && timeoutMs > 0 ? (
+					<span className={styles.bar} data-bar-active="" data-row-bar="">
+						<span style={{ inlineSize: `${(Math.min(1, Math.max(0, (now - startedAt) / timeoutMs)) * 100).toFixed(2)}%` }} />
+					</span>
+				) : null}
 			</span>
 		</button>
 	);
 }
 
-/** The selected job: its task, facts, runs, results, workspace changes, notes, paths, actions and log. */
+/** The selected job: its header and actions, what it did, and its action log once asked for. */
 function JobDetail({
 	job,
 	board,
@@ -199,161 +234,40 @@ function JobDetail({
 	};
 	return (
 		<div className={styles.detail} data-jobs-detail={job.id}>
-			<div className={styles.head}>
-				<Text className={styles.task} data-jobs-task="">
-					{job.task}
-				</Text>
-				<div className={styles.facts}>
-					<span className={styles.status} data-job-status={job.status}>
-						{markOf(job)} {job.phase === "settled" ? job.status : job.phase}
-					</span>
-					<span>{job.backends.join(" + ")}</span>
-					<span>{elapsedOf(job, now)}</span>
-					{costOf(job) ? <span>{costOf(job)}</span> : null}
-					{job.model !== "default" ? <span>{job.model}</span> : null}
-					<span>{job.writable ? t("writeJob") : t("readOnly")}</span>
-					{job.unread > 0 ? <span className={styles.unread}>{t("unreadBadge", job.unread)}</span> : null}
-				</div>
-				<div className={styles.actions}>
-					{active ? (
-						<Button density="compact" disabled={action.pending} hierarchy="secondary" onClick={stop} type="button">
-							{action.pending ? t("stopping") : t("stop")}
-						</Button>
-					) : null}
-					{side ? (
-						<Button
-							density="compact"
-							hierarchy="tertiary"
-							onClick={() => side.open(JobSessionPane, job.id as JobId)}
-							type="button"
-						>
-							{t("openSession")}
-						</Button>
-					) : null}
-					<Button density="compact" hierarchy="tertiary" onClick={toggleLog} type="button">
-						{logOpen ? t("hideLog") : t("showLog")}
+			<JobHeader job={job} now={now}>
+				{active ? (
+					<Button density="compact" disabled={action.pending} hierarchy="secondary" onClick={stop} type="button">
+						{action.pending ? t("stopping") : t("stop")}
 					</Button>
-					{logOpen ? (
-						<Button density="compact" disabled={action.pending} hierarchy="tertiary" onClick={loadLog} type="button">
-							{t("refresh")}
-						</Button>
-					) : null}
-				</div>
-				<ErrorLine text={action.error} />
-			</div>
-
-			{job.runs.length > 0 ? (
-				<section className={styles.section}>
-					<h3 className={styles.heading}>{t("runsTitle")}</h3>
-					{job.runs.map((run) => (
-						<div className={styles.run} key={run.backend}>
-							<span className={styles.mono}>{run.backend}</span> {run.phase}
-							{run.progress ? <span className={styles.progress}> · {run.progress}</span> : null}
-						</div>
-					))}
-				</section>
-			) : null}
-
-			<section className={styles.section}>
-				<h3 className={styles.heading}>{t("resultsTitle")}</h3>
-				{job.results.length === 0 ? (
-					<Text className={styles.faded}>{t("noResults")}</Text>
-				) : (
-					job.results.map((result) => (
-						<div className={styles.result} key={result.id} data-job-result={result.outcome}>
-							<div className={styles.resultHead}>
-								<span className={styles.mono}>{result.provider}</span>
-								<span data-job-result-outcome={result.outcome}>{result.outcome}</span>
-								{result.error ? <span className={styles.errorText}>{result.error}</span> : null}
-								{result.chars > result.preview.length ? (
-									<span className={styles.faded}>{result.chars} chars</span>
-								) : null}
-							</div>
-							{result.preview ? <pre className={styles.preview}>{result.preview}</pre> : null}
-						</div>
-					))
-				)}
-			</section>
-
-			{job.roots.length > 0 ? (
-				<section className={styles.section}>
-					<h3 className={styles.heading}>{t("workspaceTitle")}</h3>
-					{job.roots.map((root) => (
-						<div className={styles.root} key={root.dir}>
-							<span className={styles.mono}>{root.dir}</span> · {root.changed} changed, {root.removed} removed
-							{root.complete ? "" : " (observation incomplete)"}
-							{root.diffStat ? ` · ${root.diffStat}` : ""}
-						</div>
-					))}
-				</section>
-			) : null}
-
-			{job.notes.length > 0 ? (
-				<section className={styles.section}>
-					<h3 className={styles.heading}>{t("notesTitle")}</h3>
-					{job.notes.map((note, index) => (
-						<div className={styles.note} key={index}>
-							{note}
-						</div>
-					))}
-				</section>
-			) : null}
-
-			{logOpen ? (
-				<section className={styles.section}>
-					<h3 className={styles.heading}>{t("logTitle")}</h3>
-					<ErrorLine text={logError} />
-					<pre className={styles.log} data-jobs-log="">
-						{log ?? t("logEmpty")}
-					</pre>
-				</section>
-			) : null}
-
-			<section className={styles.section}>
-				<h3 className={styles.heading}>{t("pathsTitle")}</h3>
-				<div className={styles.path}>
-					<span className={styles.faded}>log</span> <span className={styles.mono}>{job.logPath}</span>
-				</div>
-				<div className={styles.path}>
-					<span className={styles.faded}>report</span> <span className={styles.mono}>{job.reportPath}</span>
-				</div>
-			</section>
+				) : null}
+				{side ? (
+					<Button
+						density="compact"
+						hierarchy="tertiary"
+						onClick={() => side.open(JobSessionPane, job.id as JobId)}
+						type="button"
+					>
+						{t("openSession")}
+					</Button>
+				) : null}
+				<Button aria-expanded={logOpen} density="compact" hierarchy="tertiary" onClick={toggleLog} type="button">
+					{logOpen ? t("hideLog") : t("showLog")}
+				</Button>
+			</JobHeader>
+			<ErrorLine text={action.error} />
+			<JobBody job={job} now={now}>
+				{logOpen ? (
+					<JobLog
+						busy={action.pending}
+						error={logError}
+						follow={active}
+						onRefresh={loadLog}
+						reveal
+						text={log}
+						title={t("logTitle")}
+					/>
+				) : null}
+			</JobBody>
 		</div>
 	);
 }
-
-/** A job's compact status mark. */
-export function markOf(job: JobRow): string {
-	if (job.phase !== "settled") {
-		return job.phase === "preparing" ? "P" : job.phase === "running" ? "R" : job.phase === "stopping" ? "S" : "F";
-	}
-	switch (job.status) {
-		case "completed":
-			return "✓";
-		case "failed":
-			return "✗";
-		case "partial":
-			return "~";
-		case "cancelled":
-			return "-";
-		case "timeout":
-			return "T";
-		case "interrupted":
-			return "I";
-		default:
-			return "·";
-	}
-}
-
-export const firstLine = (text: string): string => text.split("\n")[0]?.trim() || text.trim().slice(0, 80) || "(no task)";
-
-export const elapsedOf = (job: JobRow, now: number): string => {
-	const seconds = Math.max(0, Math.round(((job.finishedAt ?? now) - job.startedAt) / 1000));
-	return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-};
-
-export const costOf = (job: JobRow): string => {
-	const cost = job.costUsd;
-	if (cost === undefined) return "";
-	return cost >= 0.01 ? `$${cost.toFixed(2)}` : `$${cost.toFixed(4)}`;
-};

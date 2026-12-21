@@ -4,11 +4,12 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { BoltIcon, CheckRow } from "@earendil-works/pi-roam/v1/web";
 import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
-import { composerPart, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
-import { JOBS_SWITCHES, JobsToolsKind } from "./contract.ts";
+import { composerPart, entryRenderer, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
+import { JobFinished, JOBS_SWITCHES, JobsToolsKind } from "./contract.ts";
 import { JobSessionPane, JobsPane } from "./contract.web.ts";
 import { jobRoute, jobSessionRoute } from "./job-route.ts";
 import { jobsToolCards } from "./jobs-card.tsx";
+import { JobFinishedBody } from "./job-finished.tsx";
 import { JobsChip } from "./jobs-header.tsx";
 import { JobsPane as JobsPaneView } from "./jobs-pane.tsx";
 import { JobSessionView, JobTabName } from "./jobs-session.tsx";
@@ -39,16 +40,17 @@ export default defineFacet((_host, self) => {
 		}),
 		sidePart({
 			token: JobSessionPane,
-			title: messages.message("paneTitle"),
+			title: messages.message("jobTabTitle"),
 			icon: BoltIcon,
 			component: JobSessionView,
 			route: jobSessionRoute,
 			opens: "open",
-			tabs: "each",
+			tabs: "one",
 			tabName: JobTabName,
 			placement: "beside",
 		}),
 	]);
 	composerPart(self, { slot: "below", part: jobsPlugin.id("chip"), component: JobsChip });
+	entryRenderer(self, JobFinished, JobFinishedBody);
 	jobsToolCards(self);
 });

@@ -171,7 +171,7 @@ Other actions are `backends`, `status`, `log`, and `stop`. `backends` describes 
 | `writeRoots` | Additional authorized roots; requires `write:true`. The native CLI matches these paths literally and does not resolve symlinks, so pass the canonical path: `/private/tmp/...` on macOS, not `/tmp/...`. A root that does not match the path the job writes to denies the write. Grok currently supports only its current workspace and rejects additional roots. |
 | `transcript` | Opt-in access to the parent session transcript file in workspace mode. |
 | `model`, `reasoning` | Strings or maps keyed by backend. Supported values depend on the CLI/model. |
-| `timeoutMs` | Per-run execution deadline in milliseconds. Pi: default 600000, max 3600000. Native: default 180000, max 300000. |
+| `timeoutMs` | Per-run execution deadline in milliseconds. Default 600000 (10 min), max 3600000 (1 hour). |
 | `waitTimeoutMs` | Caller wait budget. On `start`, optionally waits inline; separate `wait` defaults to 20000. |
 | `notify` | `brief` sends a completion pointer; `none` stays silent. `full` is a deprecated alias for brief. |
 | `query` | With `action:"log"`, searches the job action log for a case-insensitive substring and returns matching lines. |
@@ -246,7 +246,7 @@ The five built-ins are standalone modules under `src/backends/`: `pi`, `codex`, 
   "modules": ["/Users/you/.pi/agent/jobs-backends/my-cli.ts"],
   "disabled": ["grok"],
   "overrides": {
-    "my-cli": { "enabled": true, "timeouts": { "defaultMs": 180000, "maxMs": 300000 } }
+    "my-cli": { "enabled": true, "timeouts": { "defaultMs": 600000, "maxMs": 3600000 } }
   }
 }
 ```
@@ -275,7 +275,7 @@ const policy: BackendPolicy = {
   workspaceRead: true,
   workspaceWrite: false,
   supportsExtraWriteRoots: false,
-  timeouts: { defaultMs: 180000, maxMs: 300000 },
+  timeouts: { defaultMs: 600000, maxMs: 3600000 },
   auth: "My CLI authentication",
   tools: "My CLI native tools and sandbox",
   interface: "my-cli exec --json",

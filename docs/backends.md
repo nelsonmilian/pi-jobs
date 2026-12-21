@@ -14,7 +14,7 @@ The config is loaded when the extension starts or reloads. It is read only from 
   "overrides": {
     "codex": {
       "enabled": true,
-      "timeouts": { "defaultMs": 180000, "maxMs": 300000 }
+      "timeouts": { "defaultMs": 600000, "maxMs": 3600000 }
     }
   }
 }
@@ -22,7 +22,7 @@ The config is loaded when the extension starts or reloads. It is read only from 
 
 - `modules`: existing absolute paths to adapter modules. Relative paths, missing files, and invalid modules are reported as config warnings.
 - `disabled`: backend IDs to hide and reject. Built-ins and configured modules can be disabled.
-- `overrides`: per-backend `enabled` and timeout limits. `defaultMs` and `maxMs` must be integers from 100 through 3600000, with `maxMs >= defaultMs`. Built-in defaults are Pi `600000`/`3600000` and native CLIs `180000`/`300000` unless overridden.
+- `overrides`: per-backend `enabled` and timeout limits. `defaultMs` and `maxMs` must be integers from 100 through 3600000, with `maxMs >= defaultMs`. Built-in defaults are `600000`/`3600000` (10 minutes, maximum 1 hour) for every backend unless overridden.
 - `jobs {"action":"backends"}` lists enabled backends and includes config warnings in its response. Invalid config never removes the built-in backends.
 
 ## Adapter modules
@@ -39,7 +39,7 @@ export default {
     workspaceRead: true,
     workspaceWrite: false,
     supportsExtraWriteRoots: false,
-    timeouts: { defaultMs: 180000, maxMs: 300000 },
+    timeouts: { defaultMs: 600000, maxMs: 3600000 },
     auth: "My CLI authentication",
     tools: "My CLI native tools and sandbox",
     interface: "my-cli exec --json",

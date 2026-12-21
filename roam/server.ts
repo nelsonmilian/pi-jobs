@@ -5,6 +5,7 @@ import {
 	type Admission,
 	type Admit,
 	allow,
+	BACKGROUND_CONTEXT,
 	constant,
 	contribute,
 	defineFacet,
@@ -14,7 +15,7 @@ import {
 	untilAborted,
 } from "@earendil-works/pi-roam/v1";
 import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
-import { callerKey, SessionAccess } from "@earendil-works/pi-roam/v1/server";
+import { callerKey, ServerRuntime, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { JOBS_SWITCHES, JobsToolsKind } from "./contract.ts";
 import { JobsManager } from "./manager.ts";
@@ -28,7 +29,8 @@ export default defineFacet((host) => {
 	serveToolSwitches(host, JobsToolsKind, JOBS_SWITCHES, JobsSwitches);
 	host.serve(JobsHostObject, (_params, self) => {
 		const published = self.writable<Record<string, JobRow[]>>({});
-		const manager = new JobsManager(published);
+		const runtime = self.registry(ServerRuntime);
+		const manager = new JobsManager(published, (fn) => runtime.value.host.root(fn, BACKGROUND_CONTEXT));
 		const rows = self.derive([published], ([all]) => all);
 		self.onLive(async (ctx) => {
 			ctx.abortSignal?.addEventListener("abort", () => void manager.shutdown(), { once: true });

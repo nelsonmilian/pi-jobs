@@ -36,11 +36,36 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
+const isRunStepValue = (value: unknown): boolean =>
+  isRecord(value) &&
+  typeof value.at === "number" &&
+  (value.category === "tool" || value.category === "status") &&
+  typeof value.text === "string" &&
+  (value.state === undefined ||
+    value.state === "active" ||
+    value.state === "done" ||
+    value.state === "error") &&
+  (value.tool === undefined || typeof value.tool === "string") &&
+  (value.target === undefined || typeof value.target === "string") &&
+  (value.detail === undefined || typeof value.detail === "string") &&
+  (value.durationMs === undefined || typeof value.durationMs === "number");
+const isUsageSampleValue = (value: unknown): boolean =>
+  isRecord(value) &&
+  typeof value.at === "number" &&
+  typeof value.out === "number";
 const isRunViewValue = (value: unknown): boolean =>
   isRecord(value) &&
   isPhase(value.phase) &&
   (value.progress === undefined || typeof value.progress === "string") &&
-  (value.usage === undefined || isRecord(value.usage));
+  (value.usage === undefined || isRecord(value.usage)) &&
+  (value.steps === undefined ||
+    (Array.isArray(value.steps) && value.steps.every(isRunStepValue))) &&
+  (value.text === undefined || typeof value.text === "string") &&
+  (value.usageSamples === undefined ||
+    (Array.isArray(value.usageSamples) &&
+      value.usageSamples.every(isUsageSampleValue))) &&
+  (value.startedAt === undefined || typeof value.startedAt === "number") &&
+  (value.timeoutMs === undefined || typeof value.timeoutMs === "number");
 const isRootChangeValue = (value: unknown): boolean =>
   isRecord(value) &&
   typeof value.dir === "string" &&

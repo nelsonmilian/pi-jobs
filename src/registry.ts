@@ -62,8 +62,8 @@ function validateDefinition(value: unknown): BackendDefinition {
   if (typeof value.createAdapter !== "function")
     throw Error(`Backend ${policy.id} needs createAdapter(env).`);
   const timeouts = isRecord(policy.timeouts) ? policy.timeouts : {};
-  const defaultMs = positiveTimeout(timeouts.defaultMs) ?? 180000;
-  const maxMs = positiveTimeout(timeouts.maxMs) ?? 300000;
+  const defaultMs = positiveTimeout(timeouts.defaultMs) ?? 600000;
+  const maxMs = positiveTimeout(timeouts.maxMs) ?? 3600000;
   if (maxMs < defaultMs)
     throw Error(`Backend ${policy.id} max timeout is below its default.`);
   if (!isStringArray(policy.aliases ?? []))

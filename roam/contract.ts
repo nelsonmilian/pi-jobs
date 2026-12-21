@@ -22,3 +22,22 @@ export type JobsToolsId = IdOf<typeof JobsToolsKind>;
 
 /** The jobs tool's installed name (`nmilian__jobs__tools__jobs`): its card's key and its calls' name. */
 export const JOBS_TOOL = agentTool(JobsToolsKind.name, "jobs");
+
+/** What a finished job's completion message carries for the transcript to draw (`JobFinished`). */
+export type JobFinishedData = {
+	readonly jobId: string;
+	readonly task: string;
+	readonly status: string;
+	readonly outcome?: string;
+	readonly backends: string[];
+	readonly model?: string;
+	readonly elapsedMs?: number;
+	readonly costUsd?: number;
+	readonly preview?: string;
+	readonly error?: string;
+	readonly changed?: number;
+	readonly removed?: number;
+};
+
+/** A finished job's completion message in a session's transcript, drawn as a card (not the raw pointer text). */
+export const JobFinished = jobsPlugin.entry<JobFinishedData>("finished");

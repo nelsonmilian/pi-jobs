@@ -105,7 +105,7 @@ const createParameters = (backendIds: readonly string[]) => {
       minimum: 100,
       maximum: 3600000,
       description:
-        "Per-run execution deadline: Pi default 600000, maximum 3600000; native CLIs default 180000, maximum 300000. Independent of waitTimeoutMs.",
+        "Per-run execution deadline: default 600000, maximum 3600000. Independent of waitTimeoutMs.",
     }),
   ),
   backends: Type.Optional(

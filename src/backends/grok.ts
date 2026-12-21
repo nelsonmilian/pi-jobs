@@ -31,7 +31,7 @@ export const grokPolicy: BackendPolicy = {
   workspaceRead: true,
   workspaceWrite: true,
   supportsExtraWriteRoots: false,
-  timeouts: { defaultMs: 180000, maxMs: 300000 },
+  timeouts: { defaultMs: 600000, maxMs: 3600000 },
   auth: "Grok CLI authentication",
   tools:
     "Native web search and fetching plus workspace tools with native CLI sandbox/permission controls",
@@ -161,9 +161,15 @@ export async function prepareGrok(
   });
 }
 
+function grokState(status: string | undefined): "active" | "done" | "error" {
+  if (status === "completed") return "done";
+  if (status === "failed" || status === "error") return "error";
+  return "active";
+}
+
 function createGrokProtocol(): DriverProtocol {
   let answer = "";
-  const grokTools = new Map<string, string>();
+  const grokTools = new Map<string, { tool: string; target?: string }>();
   return {
     async initialize(ctx) {
       await beginNativeInput(ctx);
@@ -176,6 +182,7 @@ function createGrokProtocol(): DriverProtocol {
             type: "progress",
             category: "text",
             text: record.type === "thought" ? "Thinking" : record.data,
+            ...(record.type === "text" ? { delta: record.data } : {}),
           });
         }
       } else if (record.type === "tool_call") {
@@ -193,24 +200,42 @@ function createGrokProtocol(): DriverProtocol {
           title && toolName
             ? `${title} (${toolName})`
             : (title ?? toolName ?? "tool");
-        if (id) grokTools.set(id, label);
+        const target = title && toolName ? title : undefined;
+        const tool = toolName ?? title ?? "tool";
+        if (id) grokTools.set(id, { tool, ...(target ? { target } : {}) });
         ctx.emit({
           type: "progress",
           category: "tool",
           text: `${label}${status ? ` · ${status}` : ""}`,
+          step: {
+            state: grokState(status),
+            tool,
+            ...(target ? { target } : {}),
+            ...(status ? { detail: status } : {}),
+          },
         });
       } else if (record.type === "tool_call_update") {
         const id =
           typeof record.toolCallId === "string"
             ? record.toolCallId
             : undefined;
-        const label = (id && grokTools.get(id)) || "tool";
+        const entry = id ? grokTools.get(id) : undefined;
+        const label =
+          entry && entry.target
+            ? `${entry.target} (${entry.tool})`
+            : (entry?.tool ?? "tool");
         const status =
           typeof record.status === "string" ? record.status : "updated";
         ctx.emit({
           type: "progress",
           category: "tool",
           text: `${label} · ${status}`,
+          step: {
+            state: grokState(status),
+            ...(entry ? { tool: entry.tool } : {}),
+            ...(entry?.target ? { target: entry.target } : {}),
+            detail: status,
+          },
         });
       } else if (record.type === "plan") {
         ctx.emit({

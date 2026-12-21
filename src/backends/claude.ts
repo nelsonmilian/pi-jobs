@@ -30,7 +30,7 @@ export const claudePolicy: BackendPolicy = {
   workspaceRead: true,
   workspaceWrite: true,
   supportsExtraWriteRoots: true,
-  timeouts: { defaultMs: 180000, maxMs: 300000 },
+  timeouts: { defaultMs: 600000, maxMs: 3600000 },
   auth: "Claude Code CLI authentication",
   tools:
     "Native WebSearch and WebFetch plus workspace tools with native CLI sandbox/permission controls",
@@ -153,7 +153,33 @@ export async function prepareClaude(
   });
 }
 
+function firstLine(text: string): string {
+  const line = text.split("\n", 1)[0]?.trim() ?? "";
+  return line.length > 160 ? `${line.slice(0, 157)}...` : line;
+}
+
+/** A tool call's target, from the first path-like field of its input. */
+function toolTarget(input: unknown): string | undefined {
+  if (!isRecord(input)) return undefined;
+  for (const key of [
+    "file_path",
+    "path",
+    "notebook_path",
+    "command",
+    "pattern",
+    "url",
+    "query",
+    "description",
+    "prompt",
+  ]) {
+    const value = input[key];
+    if (typeof value === "string" && value.trim()) return firstLine(value);
+  }
+  return undefined;
+}
+
 function createClaudeProtocol(): DriverProtocol {
+  const tools = new Map<string, { tool: string; target?: string }>();
   return {
     async initialize(ctx) {
       await beginNativeInput(ctx);
@@ -172,11 +198,63 @@ function createClaudeProtocol(): DriverProtocol {
       }
       if (record.type === "assistant") {
         const message = isRecord(record.message) ? record.message : undefined;
-        ctx.emit({
-          type: "progress",
-          category: "text",
-          text: textContent(message?.content),
-        });
+        const content = Array.isArray(message?.content)
+          ? message.content
+          : [];
+        const text = textContent(message?.content);
+        if (text)
+          ctx.emit({
+            type: "progress",
+            category: "text",
+            text,
+            delta: text,
+            replace: true,
+          });
+        for (const block of content) {
+          if (!isRecord(block) || block.type !== "tool_use") continue;
+          const id = typeof block.id === "string" ? block.id : undefined;
+          const tool = typeof block.name === "string" ? block.name : "tool";
+          const target = toolTarget(block.input);
+          if (id) tools.set(id, { tool, ...(target ? { target } : {}) });
+          ctx.emit({
+            type: "progress",
+            category: "tool",
+            text: target ? `${tool} ${target}` : tool,
+            step: { state: "active", tool, ...(target ? { target } : {}) },
+          });
+        }
+      }
+      if (record.type === "user") {
+        const message = isRecord(record.message) ? record.message : undefined;
+        const content = Array.isArray(message?.content)
+          ? message.content
+          : [];
+        for (const block of content) {
+          if (!isRecord(block) || block.type !== "tool_result") continue;
+          const id =
+            typeof block.tool_use_id === "string"
+              ? block.tool_use_id
+              : undefined;
+          const entry = id ? tools.get(id) : undefined;
+          const state = block.is_error === true ? "error" : "done";
+          const tool = entry?.tool ?? "tool";
+          const target = entry?.target;
+          const detail =
+            block.is_error === true && typeof block.content === "string"
+              ? firstLine(block.content)
+              : undefined;
+          ctx.emit({
+            type: "progress",
+            category: "tool",
+            text: `${target ? `${tool} ${target}` : tool} · ${detail ?? state}`,
+            step: {
+              state,
+              tool,
+              ...(target ? { target } : {}),
+              ...(detail ? { detail } : {}),
+            },
+          });
+        }
       }
       if (record.type === "result")
         ctx.complete(

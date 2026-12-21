@@ -30,7 +30,7 @@ export const codexPolicy: BackendPolicy = {
   workspaceRead: true,
   workspaceWrite: true,
   supportsExtraWriteRoots: true,
-  timeouts: { defaultMs: 180000, maxMs: 300000 },
+  timeouts: { defaultMs: 600000, maxMs: 3600000 },
   auth: "Codex CLI authentication",
   tools:
     "Native web research plus workspace tools with native CLI sandbox/permission controls",
@@ -147,6 +147,14 @@ function createCodexProtocol(): DriverProtocol {
             itemType === "agent_message"
               ? answer
               : (itemType ?? "item"),
+          ...(itemType === "agent_message"
+            ? { delta: answer, replace: true }
+            : {
+                step: {
+                  state: "done" as const,
+                  tool: itemType ?? "item",
+                },
+              }),
           nativeItemId:
             typeof item?.id === "string" ? item.id : undefined,
         });

@@ -16,7 +16,7 @@ import {
 import type { SidePartProps, SideTabNameProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { JobId } from "./contract.ts";
-import { costOf, elapsedOf, firstLine, markOf } from "./jobs-pane.tsx";
+import { firstLine, JobBody, JobHeader, JobLog } from "./job-view.tsx";
 import styles from "./jobs-pane.module.css";
 import { messages } from "./messages.ts";
 import { JobsBoard, type JobRow } from "./own.ts";
@@ -63,7 +63,8 @@ function SessionJob({ session, jobId }: { readonly session: SessionId; readonly 
 	}
 }
 
-/** The job's live tab: task and facts, Stop and Refresh, the followed action log, results, changes and paths. */
+/** The job's live tab: its header with Stop, its runs with their timeline and output, its results, the action log
+ * followed while it runs, and its changes, notes and files. */
 function JobSession({
 	job,
 	board,
@@ -109,108 +110,24 @@ function JobSession({
 	};
 	return (
 		<div className={styles.session} data-jobs-session={job.id}>
-			<div className={styles.head}>
-				<Text className={styles.task} data-jobs-task="">
-					{job.task}
-				</Text>
-				<div className={styles.facts}>
-					<span className={styles.status} data-job-status={job.status}>
-						{markOf(job)} {job.phase === "settled" ? job.status : job.phase}
-					</span>
-					<span>{job.backends.join(" + ")}</span>
-					<span>{elapsedOf(job, now)}</span>
-					{costOf(job) ? <span>{costOf(job)}</span> : null}
-					{job.model !== "default" ? <span>{job.model}</span> : null}
-					<span>{job.writable ? t("writeJob") : t("readOnly")}</span>
-					{job.unread > 0 ? <span className={styles.unread}>{t("unreadBadge", job.unread)}</span> : null}
-				</div>
-				<div className={styles.actions}>
-					{active ? (
-						<Button density="compact" disabled={action.pending} hierarchy="secondary" onClick={stop} type="button">
-							{action.pending ? t("stopping") : t("stop")}
-						</Button>
-					) : null}
-					<Button density="compact" disabled={action.pending} hierarchy="tertiary" onClick={loadLog} type="button">
-						{t("refresh")}
+			<JobHeader job={job} now={now}>
+				{active ? (
+					<Button density="compact" disabled={action.pending} hierarchy="secondary" onClick={stop} type="button">
+						{action.pending ? t("stopping") : t("stop")}
 					</Button>
-				</div>
-				<ErrorLine text={action.error} />
-				<ErrorLine text={logError} />
-			</div>
-
-			{job.runs.length > 0 ? (
-				<section className={styles.section}>
-					<h3 className={styles.heading}>{t("runsTitle")}</h3>
-					{job.runs.map((run) => (
-						<div className={styles.run} key={run.backend}>
-							<span className={styles.mono}>{run.backend}</span> {run.phase}
-							{run.progress ? <span className={styles.progress}> · {run.progress}</span> : null}
-						</div>
-					))}
-				</section>
-			) : null}
-
-			<section className={styles.section}>
-				<h3 className={styles.heading}>{t("sessionActivity")}</h3>
-				<pre className={styles.log} data-jobs-log="">
-					{log === undefined ? t("logEmpty") : log || t("logEmpty")}
-				</pre>
-			</section>
-
-			<section className={styles.section}>
-				<h3 className={styles.heading}>{t("resultsTitle")}</h3>
-				{job.results.length === 0 ? (
-					<Text className={styles.faded}>{t("noResults")}</Text>
-				) : (
-					job.results.map((result) => (
-						<div className={styles.result} data-job-result={result.outcome} key={result.id}>
-							<div className={styles.resultHead}>
-								<span className={styles.mono}>{result.provider}</span>
-								<span data-job-result-outcome={result.outcome}>{result.outcome}</span>
-								{result.error ? <span className={styles.errorText}>{result.error}</span> : null}
-								{result.chars > result.preview.length ? (
-									<span className={styles.faded}>{result.chars} chars</span>
-								) : null}
-							</div>
-							{result.preview ? <pre className={styles.preview}>{result.preview}</pre> : null}
-						</div>
-					))
-				)}
-			</section>
-
-			{job.roots.length > 0 ? (
-				<section className={styles.section}>
-					<h3 className={styles.heading}>{t("workspaceTitle")}</h3>
-					{job.roots.map((root) => (
-						<div className={styles.root} key={root.dir}>
-							<span className={styles.mono}>{root.dir}</span> · {root.changed} changed, {root.removed} removed
-							{root.complete ? "" : " (observation incomplete)"}
-							{root.diffStat ? ` · ${root.diffStat}` : ""}
-						</div>
-					))}
-				</section>
-			) : null}
-
-			{job.notes.length > 0 ? (
-				<section className={styles.section}>
-					<h3 className={styles.heading}>{t("notesTitle")}</h3>
-					{job.notes.map((note, index) => (
-						<div className={styles.note} key={index}>
-							{note}
-						</div>
-					))}
-				</section>
-			) : null}
-
-			<section className={styles.section}>
-				<h3 className={styles.heading}>{t("pathsTitle")}</h3>
-				<div className={styles.path}>
-					<span className={styles.faded}>log</span> <span className={styles.mono}>{job.logPath}</span>
-				</div>
-				<div className={styles.path}>
-					<span className={styles.faded}>report</span> <span className={styles.mono}>{job.reportPath}</span>
-				</div>
-			</section>
+				) : null}
+			</JobHeader>
+			<ErrorLine text={action.error} />
+			<JobBody job={job} now={now}>
+				<JobLog
+					busy={action.pending}
+					error={logError}
+					follow={active}
+					onRefresh={loadLog}
+					text={log}
+					title={t("sessionActivity")}
+				/>
+			</JobBody>
 		</div>
 	);
 }
@@ -219,9 +136,15 @@ function JobSession({
 export function JobTabName({ session, value, onName }: SideTabNameProps<JobId>) {
 	const hold = useHeld(JobsBoard, { session }, ["jobs"]);
 	const job = hold.kind === "ready" ? hold.held.data.jobs.find((each) => each.id === value) : undefined;
-	const name = job === undefined ? undefined : tabNameOf(job);
+	// A job no longer held (a plugin reload, or a finished job pruned) keeps its short id, never the generic title.
+	const name = job === undefined ? shortJobId(value) : tabNameOf(job);
 	useEffect(() => onName(name), [name, onName]);
 	return null;
+}
+
+/** A job id without its prefix and random suffix: `notify-card-check`. */
+function shortJobId(id: string): string {
+	return id.replace(/^j-/, "").replace(/-[0-9a-f]{8}$/, "") || id;
 }
 
 /** A job's tab name: its task's first line, cut to 32 characters. */

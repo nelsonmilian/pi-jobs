@@ -93,7 +93,7 @@ test("Codex requires turn.completed, keeps native usage, and ignores progress as
   assert.equal(incomplete.result.error.code, "missing_terminal_result");
 });
 test("Claude stream result is authoritative and exposes final cost", async (t) => {
-  const { result } = await run(
+  const { result, events } = await run(
     t,
     "claude",
     emit([
@@ -101,6 +101,25 @@ test("Claude stream result is authoritative and exposes final cost", async (t) =
       {
         type: "assistant",
         message: { content: [{ type: "text", text: "interim" }] },
+      },
+      {
+        type: "assistant",
+        message: {
+          content: [
+            {
+              type: "tool_use",
+              id: "t1",
+              name: "Read",
+              input: { file_path: "/x/web.tsx" },
+            },
+          ],
+        },
+      },
+      {
+        type: "user",
+        message: {
+          content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }],
+        },
       },
       {
         type: "result",
@@ -115,6 +134,26 @@ test("Claude stream result is authoritative and exposes final cost", async (t) =
   assert.equal(result.text, "final");
   assert.equal(result.usage.costUsd, 0.42);
   assert.equal(result.model, "model-1");
+  assert.ok(
+    events.some(
+      (event) =>
+        event.type === "progress" &&
+        event.category === "text" &&
+        event.text === "Generating response" &&
+        event.delta === "interim" &&
+        event.replace === true,
+    ),
+  );
+  const tools = events.filter(
+    (event) => event.type === "progress" && event.category === "tool",
+  );
+  assert.deepEqual(
+    tools.map((event) => event.step),
+    [
+      { state: "active", tool: "Read", target: "/x/web.tsx" },
+      { state: "done", tool: "Read", target: "/x/web.tsx" },
+    ],
+  );
 });
 test("Grok and Antigravity retain their own result semantics", async (t) => {
   const grok = await run(
@@ -167,10 +206,37 @@ test("Antigravity reports tool steps, their outcome and text progress", async (t
           state: "DONE",
           step_type: "tool",
           tool_name: "read_file",
+          duration_seconds: 0.3,
           tool_info: {
             name: "read_file",
             parameters: { Path: "/Users/x/Projects/pi-tps/web.tsx" },
             output: "233 lines, 9802 bytes",
+          },
+        },
+      },
+      {
+        event: "step_update",
+        step_update: {
+          step_index: 2,
+          state: "DONE",
+          step_type: "agent_response",
+          usage: {
+            input_tokens: 18933,
+            output_tokens: 100,
+            cache_read_tokens: 0,
+          },
+        },
+      },
+      {
+        event: "step_update",
+        step_update: {
+          step_index: 3,
+          state: "DONE",
+          step_type: "agent_response",
+          usage: {
+            input_tokens: 2465,
+            output_tokens: 86,
+            cache_read_tokens: 16712,
           },
         },
       },
@@ -219,13 +285,52 @@ test("Antigravity reports tool steps, their outcome and text progress", async (t
       "run_command ls /Users/x/Projects/pi-tps · error: permission check failed",
     ],
   );
-  // Text progress is shown as a phase, not its delta, so the job card stays one line.
+  assert.deepEqual(
+    tools.map((event) => event.step),
+    [
+      {
+        state: "active",
+        tool: "read_file",
+        target: "/Users/x/Projects/pi-tps/web.tsx",
+      },
+      {
+        state: "done",
+        tool: "read_file",
+        target: "/Users/x/Projects/pi-tps/web.tsx",
+        detail: "233 lines, 9802 bytes",
+        durationMs: 300,
+      },
+      {
+        state: "error",
+        tool: "run_command",
+        target: "ls /Users/x/Projects/pi-tps",
+        detail: "error: permission check failed",
+      },
+    ],
+  );
+  const usageEvents = events.filter((event) => event.type === "usage");
+  assert.equal(usageEvents.length, 2);
+  assert.deepEqual(usageEvents[0].totals, {
+    inputTokens: 18933,
+    outputTokens: 100,
+    cacheReadTokens: 0,
+    completeness: "interim",
+  });
+  assert.deepEqual(usageEvents[1].totals, {
+    inputTokens: 21398,
+    outputTokens: 186,
+    cacheReadTokens: 16712,
+    completeness: "interim",
+  });
+  // Text progress is shown as a phase, not its delta, so the job card stays one line; the delta goes on for the
+  // live output view.
   assert.ok(
     events.some(
       (event) =>
         event.type === "progress" &&
         event.category === "text" &&
-        event.text === "Generating response",
+        event.text === "Generating response" &&
+        event.delta === "The name is ",
     ),
   );
 });

@@ -92,6 +92,17 @@ export interface AdapterProfile {
   executable: string;
   capabilities: Capabilities;
 }
+export interface RunStep {
+  at: number;
+  category: "tool" | "status";
+  text: string;
+  state?: "active" | "done" | "error";
+  tool?: string;
+  target?: string;
+  detail?: string;
+  durationMs?: number;
+}
+export type ProgressStep = Omit<RunStep, "at" | "text" | "category">;
 export type RunEvent =
   | { type: "finished"; outcome: Outcome }
   | { type: "accepted"; nativeId?: string | undefined }
@@ -100,6 +111,11 @@ export type RunEvent =
       category: "text" | "tool" | "status";
       text: string;
       nativeItemId?: string | undefined;
+      /** For text: the model's text so far (delta, or replacement when `replace` is set), for the live output view. */
+      delta?: string | undefined;
+      replace?: boolean | undefined;
+      /** For tool and status: structured fields for the run's step timeline. */
+      step?: ProgressStep | undefined;
     }
   | {
       type: "configuration";
@@ -214,10 +230,22 @@ export type NotificationState =
 export type Persistence =
   | "ok"
   | { failed: "meta" | "log" | "report" | "unknown" };
+export interface UsageSample {
+  at: number;
+  out: number;
+}
 export interface RunView {
   phase: Phase;
   progress?: string;
   usage?: UsageTotals;
+  /** Recent tool and status steps, oldest first (bounded). */
+  steps?: RunStep[];
+  /** The model's streaming text so far (bounded tail), for the live output view. */
+  text?: string;
+  /** When usage last rose, oldest first (bounded), for the live rate and sparkline. */
+  usageSamples?: UsageSample[];
+  startedAt?: number;
+  timeoutMs?: number;
 }
 export interface JobSnapshot {
   mode: "workspace" | "research";

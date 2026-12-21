@@ -239,23 +239,40 @@ function createPiProtocol(spec: RunSpec): DriverProtocol {
         if (isRecord(message.usage))
           messageUsage.set(messageOrdinal, usage(message.usage));
       }
-      if (record.type === "tool_execution_start")
+      if (record.type === "tool_execution_start") {
+        const tool =
+          typeof record.toolName === "string" ? record.toolName : "tool";
         ctx.emit({
           type: "progress",
           category: "tool",
-          text:
-            typeof record.toolName === "string" ? record.toolName : "tool",
+          text: tool,
+          step: { state: "active", tool },
         });
+      }
+      if (record.type === "tool_execution_end") {
+        const tool =
+          typeof record.toolName === "string" ? record.toolName : "tool";
+        const state = record.isError === true ? "error" : "done";
+        ctx.emit({
+          type: "progress",
+          category: "tool",
+          text: `${tool} · ${state}`,
+          step: { state, tool },
+        });
+      }
       if (record.type === "message_update") {
         const update = isRecord(record.assistantMessageEvent)
           ? record.assistantMessageEvent
           : undefined;
-        if (update?.type === "text_delta")
+        if (update?.type === "text_delta") {
+          const delta = typeof update.delta === "string" ? update.delta : "";
           ctx.emit({
             type: "progress",
             category: "text",
-            text: typeof update.delta === "string" ? update.delta : "",
+            text: delta,
+            delta,
           });
+        }
       }
       if (record.type === "agent_settled")
         settling ??= settled().catch(() => {

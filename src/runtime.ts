@@ -31,6 +31,8 @@ import type {
   RunEvent,
   RunResult,
   RunSpec,
+  RunStep,
+  RunView,
   StopReason,
 } from "./types.ts";
 
@@ -67,6 +69,9 @@ interface OwnedJob {
   notificationTimer?: ReturnType<typeof setTimeout> | undefined;
   progressTimer?: ReturnType<typeof setTimeout> | undefined;
 }
+const MAX_STEPS = 40;
+const MAX_LIVE_TEXT = 8000;
+const MAX_USAGE_SAMPLES = 60;
 const clone = <T>(value: T): T => structuredClone(value);
 const choice = (value: JobRequest["model"], provider: Backend) =>
   typeof value === "string" ? value : value?.[provider];
@@ -116,12 +121,12 @@ export class JobRuntime {
       throw Error("Unsupported or unavailable CLI adapter.");
     const timeoutFor = (backend: Backend) => {
       const policy = this.registry.get(backend)?.policy;
-      return request.timeoutMs ?? policy?.timeouts.defaultMs ?? 180000;
+      return request.timeoutMs ?? policy?.timeouts.defaultMs ?? 600000;
     };
     for (const backend of providers) {
       const timeout = timeoutFor(backend);
       const maxMs =
-        this.registry.get(backend)?.policy.timeouts.maxMs ?? 300000;
+        this.registry.get(backend)?.policy.timeouts.maxMs ?? 3600000;
       if (
         !Number.isInteger(timeout) ||
         timeout < 100 ||
@@ -191,7 +196,11 @@ export class JobRuntime {
         timeoutMs: timeoutFor(backend),
       };
       job.runs.push(run);
-      view.runs[backend] = { phase: "preparing" };
+      view.runs[backend] = {
+        phase: "preparing",
+        startedAt,
+        timeoutMs: timeoutFor(backend),
+      };
     }
     this.publish(job);
     // Admission is synchronous. No filesystem preparation or child launch precedes registration.
@@ -418,32 +427,118 @@ export class JobRuntime {
   }
   private event(job: OwnedJob, run: Run, event: RunEvent) {
     if (run.state.phase === "settled") return;
+    const view = (job.view.runs[run.backend] ??= {
+      phase: run.state.phase,
+    });
     if (event.type === "finished") {
       run.state = transition(run.state, {
         type: "finish",
         outcome: event.outcome,
       });
       clearTimeout(run.timer);
+      for (const step of view.steps ?? [])
+        if (step.state === "active") step.state = "done";
       this.publish(job);
       return;
     }
     if (run.state.phase !== "running") return;
-    const view = (job.view.runs[run.backend] ??= {
-      phase: run.state.phase,
-    });
     if (event.type === "progress") {
-      view.progress =
-        event.category === "text"
-          ? "Generating response"
-          : event.text.slice(0, 500);
-      if (event.category !== "text")
+      if (event.category === "text") {
+        view.progress = "Generating response";
+        if (event.delta !== undefined) {
+          const next = event.replace
+            ? event.delta
+            : (view.text ?? "") + event.delta;
+          view.text =
+            next.length > MAX_LIVE_TEXT
+              ? next.slice(next.length - MAX_LIVE_TEXT)
+              : next;
+        }
+      } else {
+        view.progress = event.text.slice(0, 500);
         this.log(job, `[${run.backend}] ${view.progress}`);
+        this.recordStep(view, event);
+      }
     }
-    if (event.type === "usage") view.usage = event.totals;
+    if (event.type === "usage") {
+      view.usage = event.totals;
+      const out = event.totals.outputTokens;
+      if (out !== undefined) {
+        const samples = (view.usageSamples ??= []);
+        const last = samples[samples.length - 1];
+        if (!last || last.out !== out) {
+          samples.push({ at: Date.now(), out });
+          if (samples.length > MAX_USAGE_SAMPLES)
+            samples.splice(0, samples.length - MAX_USAGE_SAMPLES);
+        }
+      }
+    }
     if (event.type === "configuration" && event.model)
       job.view.model = event.model;
     if (!job.progressTimer)
       job.progressTimer = setTimeout(() => this.publish(job), 100);
+  }
+  /** Adds a tool or status step to the run's timeline, updating the step it completes. */
+  private recordStep(
+    view: RunView,
+    event: Extract<RunEvent, { type: "progress" }>,
+  ) {
+    const at = Date.now();
+    const steps = (view.steps ??= []);
+    if (event.category === "status") {
+      steps.push({ at, category: "status", text: event.text.slice(0, 300) });
+      this.trimSteps(steps);
+      return;
+    }
+    const info = event.step;
+    const state = info?.state ?? "active";
+    const tool = info?.tool;
+    const target = info?.target;
+    const matches = (step: RunStep) =>
+      step.category === "tool" &&
+      step.state === "active" &&
+      (tool !== undefined && target !== undefined
+        ? step.tool === tool && step.target === target
+        : tool !== undefined
+          ? step.tool === tool
+          : step.text === event.text);
+    if (state === "done" || state === "error") {
+      for (let index = steps.length - 1; index >= 0; index--) {
+        const existing = steps[index];
+        if (!existing || !matches(existing)) continue;
+        existing.state = state;
+        existing.text = event.text.slice(0, 300);
+        if (info?.detail !== undefined)
+          existing.detail = info.detail.slice(0, 300);
+        if (info?.durationMs !== undefined)
+          existing.durationMs = Math.round(info.durationMs);
+        this.trimSteps(steps);
+        return;
+      }
+    } else {
+      // Backends that only report a tool starting leave its earlier step finished.
+      for (const step of steps)
+        if (step.category === "tool" && step.state === "active")
+          step.state = "done";
+    }
+    steps.push({
+      at,
+      category: "tool",
+      text: event.text.slice(0, 300),
+      state,
+      ...(tool === undefined ? {} : { tool }),
+      ...(target === undefined ? {} : { target: target.slice(0, 300) }),
+      ...(info?.detail === undefined
+        ? {}
+        : { detail: info.detail.slice(0, 300) }),
+      ...(info?.durationMs === undefined
+        ? {}
+        : { durationMs: Math.round(info.durationMs) }),
+    });
+    this.trimSteps(steps);
+  }
+  private trimSteps(steps: RunStep[]) {
+    if (steps.length > MAX_STEPS) steps.splice(0, steps.length - MAX_STEPS);
   }
   private prompt(job: OwnedJob, backend: Backend) {
     const request = job.request;
@@ -594,6 +689,8 @@ export class JobRuntime {
       outcome: result.outcome,
     });
     run.state = finished;
+    for (const step of job.view.runs[run.backend]?.steps ?? [])
+      if (step.state === "active") step.state = "done";
     if (finished.phase !== "finalizing")
       throw Error("Run reached finalization from an unexpected phase.");
     if (

@@ -2,10 +2,11 @@ import { checkSelection, diagnostic } from "../cli-support.ts";
 import { builtinWriteGate } from "../adapters/write-gate.ts";
 import {
   beginNativeInput,
+  type DriverContext,
   type DriverProtocol,
 } from "../adapters/driver.ts";
 import { probeExecutable } from "../adapters/probe.ts";
-import { failed, isRecord, usage } from "../adapters/shared.ts";
+import { failed, isRecord, number, usage } from "../adapters/shared.ts";
 import type { Prepared } from "../adapters/prepare.ts";
 import type {
   AdapterProfile,
@@ -48,7 +49,7 @@ export const antigravityPolicy: BackendPolicy = {
   workspaceRead: true,
   workspaceWrite: true,
   supportsExtraWriteRoots: true,
-  timeouts: { defaultMs: 180000, maxMs: 300000 },
+  timeouts: { defaultMs: 600000, maxMs: 3600000 },
   auth: "Antigravity CLI authentication",
   tools:
     "Native URL reading plus workspace tools with native CLI sandbox/permission controls",
@@ -160,10 +161,13 @@ function firstLine(text: string): string {
   return line.length > 160 ? `${line.slice(0, 157)}...` : line;
 }
 
-/** A tool step as one line: the tool, its target, and the outcome when the step ends. */
-function toolLabel(update: Record<string, unknown> | undefined): string {
+/** A tool step's tool and target, as the timeline shows them. */
+function toolTarget(update: Record<string, unknown> | undefined): {
+  tool: string;
+  target?: string;
+} {
   const info = isRecord(update?.tool_info) ? update.tool_info : undefined;
-  const name =
+  const tool =
     typeof update?.tool_name === "string"
       ? update.tool_name
       : typeof info?.name === "string"
@@ -180,10 +184,48 @@ function toolLabel(update: Record<string, unknown> | undefined): string {
           : typeof params?.Command === "string"
             ? params.Command
             : undefined;
-  return target ? `${name} ${firstLine(target)}` : name;
+  return target === undefined ? { tool } : { tool, target: firstLine(target) };
 }
 
 function createAntigravityProtocol(): DriverProtocol {
+  // Antigravity reports per-step usage; the totals are the sum of each step's last report.
+  const stepUsage = new Map<
+    number,
+    { input: number; output: number; cacheRead: number }
+  >();
+  let stepsSeen = 0;
+  const recordUsage = (
+    update: Record<string, unknown> | undefined,
+    ctx: DriverContext,
+  ) => {
+    if (update?.state !== "DONE" || !isRecord(update.usage)) return;
+    const raw = update.usage;
+    const index =
+      typeof update.step_index === "number" ? update.step_index : stepsSeen++;
+    stepUsage.set(index, {
+      input: number(raw.input_tokens) ?? 0,
+      output: number(raw.output_tokens) ?? 0,
+      cacheRead: number(raw.cache_read_tokens) ?? 0,
+    });
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let cacheReadTokens = 0;
+    for (const entry of stepUsage.values()) {
+      inputTokens += entry.input;
+      outputTokens += entry.output;
+      cacheReadTokens += entry.cacheRead;
+    }
+    if (inputTokens + outputTokens + cacheReadTokens > 0)
+      ctx.emit({
+        type: "usage",
+        totals: {
+          inputTokens,
+          outputTokens,
+          cacheReadTokens,
+          completeness: "interim",
+        },
+      });
+  };
   return {
     async initialize(ctx) {
       await beginNativeInput(ctx);
@@ -214,39 +256,58 @@ function createAntigravityProtocol(): DriverProtocol {
           typeof update?.step_type === "string" ? update.step_type : undefined;
         const state =
           typeof update?.state === "string" ? update.state : undefined;
+        recordUsage(update, ctx);
         if (stepType === "tool") {
           const info = isRecord(update?.tool_info)
             ? update.tool_info
             : undefined;
           const error = isRecord(info?.error) ? info.error : undefined;
-          const label = toolLabel(update);
+          const { tool, target } = toolTarget(update);
+          const label = target ? `${tool} ${target}` : tool;
+          const durationSeconds = number(update?.duration_seconds);
+          const durationMs =
+            durationSeconds === undefined
+              ? undefined
+              : Math.round(durationSeconds * 1000);
+          const stepState =
+            state === "ERROR" ? "error" : state === "DONE" ? "done" : "active";
           const detail =
-            state === "ERROR"
+            stepState === "error"
               ? `error: ${firstLine(
                   typeof error?.message === "string" ? error.message : "",
                 )}`
-              : state === "DONE"
-                ? (firstLine(
+              : stepState === "done"
+                ? firstLine(
                     typeof info?.output === "string" ? info.output : "",
-                  ) || "done")
+                  ) || "done"
                 : undefined;
           ctx.emit({
             type: "progress",
             category: "tool",
             text: detail ? `${label} · ${detail}` : label,
+            step: {
+              state: stepState,
+              tool,
+              ...(target === undefined ? {} : { target }),
+              ...(detail === undefined ? {} : { detail }),
+              ...(durationMs === undefined ? {} : { durationMs }),
+            },
           });
           return;
         }
         if (stepType === "agent_response") {
-          if (state === "ACTIVE")
+          if (state === "ACTIVE") {
+            const delta =
+              typeof update?.text_delta === "string"
+                ? update.text_delta
+                : "";
             ctx.emit({
               type: "progress",
               category: "text",
-              text:
-                typeof update?.text_delta === "string"
-                  ? update.text_delta
-                  : "Generating response",
+              text: delta || "Generating response",
+              delta,
             });
+          }
           return;
         }
         if (stepType && stepType !== "user_input")

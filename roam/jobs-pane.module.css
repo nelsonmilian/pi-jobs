@@ -1,16 +1,98 @@
 /*
- * The Jobs pane (jobs-pane.tsx): the session's jobs listed on the left (a phone: above), the selected job's detail on
- * the right, both scrolling their own. Elanor's tokens only.
+ * The jobs' styles: the Jobs pane (jobs-pane.tsx), a job's own tab (jobs-session.tsx), the pieces both draw a job with
+ * (job-view.tsx) and the composer's chip (jobs-header.tsx). Elanor's tokens only.
+ *
+ * One state, one colour: `.tone` takes the state's colour family once (`data-tone`), and the badge, track, bar, node or
+ * card it's on draws with it. One surface: `.card`. Three sizes of text: the task's title, body text, and captions.
  */
 
+.pane,
+.session {
+	/* A caption at body weight: Elanor's tertiary size is a label's, a weight up. */
+	--jobs-caption: var(--semantic-typography-ui-primary-font-weight) var(--semantic-typography-ui-tertiary-font-size) /
+		var(--semantic-typography-ui-tertiary-line-height) var(--semantic-font-family-ui);
+	--jobs-code: var(--semantic-typography-ui-primary-font-weight) var(--semantic-typography-ui-tertiary-font-size) /
+		var(--semantic-typography-ui-tertiary-line-height) var(--semantic-font-family-code);
+	/* Code of several lines, which reads with more room between them. */
+	--jobs-code-block: var(--semantic-typography-ui-primary-font-weight) var(--semantic-typography-ui-tertiary-font-size) /
+		var(--semantic-typography-code-primary-line-height) var(--semantic-font-family-code);
+	/* A card's inset, and the timeline's nodes. */
+	--jobs-inset: var(--semantic-dimension-space-padding-large);
+	--jobs-node: var(--semantic-dimension-size-icon);
+	--jobs-line: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.tone {
+	--tone: var(--semantic-color-icon-secondary);
+	--tone-fill: var(--semantic-color-background-fill-secondary);
+	--tone-on-fill: var(--semantic-color-text-on-secondary-fill);
+}
+
+.tone[data-tone="information"] {
+	--tone: var(--semantic-color-icon-information);
+	--tone-fill: var(--semantic-color-background-fill-secondary-information);
+	--tone-on-fill: var(--semantic-color-text-on-secondary-fill-information);
+}
+
+.tone[data-tone="positive"] {
+	--tone: var(--semantic-color-icon-positive);
+	--tone-fill: var(--semantic-color-background-fill-secondary-positive);
+	--tone-on-fill: var(--semantic-color-text-on-secondary-fill-positive);
+}
+
+.tone[data-tone="warning"] {
+	--tone: var(--semantic-color-icon-warning);
+	--tone-fill: var(--semantic-color-background-fill-secondary-warning);
+	--tone-on-fill: var(--semantic-color-text-on-secondary-fill-warning);
+}
+
+.tone[data-tone="negative"] {
+	--tone: var(--semantic-color-icon-negative);
+	--tone-fill: var(--semantic-color-background-fill-secondary-negative);
+	--tone-on-fill: var(--semantic-color-text-on-secondary-fill-negative);
+}
+
+@keyframes jobs-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@keyframes jobs-pulse {
+	50% {
+		opacity: var(--semantic-number-opacity-disabled);
+	}
+}
+
+@keyframes jobs-sweep {
+	from {
+		transform: translateX(-100%);
+	}
+
+	to {
+		transform: translateX(100%);
+	}
+}
+
+@keyframes jobs-caret {
+	50% {
+		opacity: 0;
+	}
+}
+
+/* Layout: the pane's list above the shown job, beside it where there's room; a job's tab, its column centred. */
+
 .pane {
+	container: jobs-pane / inline-size;
 	display: flex;
 	flex: 1;
 	flex-direction: column;
 	min-inline-size: 0;
 	min-block-size: 0;
 	contain: size;
-	container-type: inline-size;
 }
 
 .work {
@@ -28,242 +110,85 @@
 	gap: var(--semantic-dimension-space-gap-xx-small);
 	min-inline-size: 0;
 	max-block-size: 38%;
-	padding-inline-end: 0;
-	padding-block-end: var(--semantic-dimension-space-padding-x-small);
-	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	padding-block-end: var(--semantic-dimension-space-padding-medium);
+	border-block-end: var(--jobs-line);
 	overflow-y: auto;
 	overscroll-behavior: contain;
 }
 
-@container (min-width: 560px) {
+.detail,
+.session {
+	container: jobs-detail / inline-size;
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	min-inline-size: 0;
+	min-block-size: 0;
+	padding: var(--semantic-dimension-space-padding-large) var(--semantic-dimension-space-padding-small);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.detail > *,
+.session > * {
+	box-sizing: border-box;
+	flex: none;
+	inline-size: 100%;
+	max-inline-size: 72rem;
+	margin-inline: auto;
+}
+
+.columns,
+.column {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	min-inline-size: 0;
+}
+
+@container jobs-pane (width >= 38rem) {
 	.work {
 		flex-direction: row;
 	}
 
 	.list {
-		inline-size: var(--semantic-dimension-size-min-width-dropdown);
-		max-inline-size: 40%;
+		inline-size: clamp(14rem, 32%, 20rem);
 		max-block-size: none;
-		padding-inline-end: var(--semantic-dimension-space-padding-x-small);
 		padding-block-end: 0;
+		padding-inline-end: var(--semantic-dimension-space-padding-medium);
 		border-block-end: none;
-		border-inline-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+		border-inline-end: var(--jobs-line);
 	}
-}
 
-.row {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-x-small);
-	border: none;
-	border-radius: var(--semantic-dimension-radius-small);
-	background: transparent;
-	color: var(--semantic-color-text-primary);
-	text-align: start;
-	cursor: pointer;
-	font: inherit;
-}
-
-.row:hover {
-	background: var(--semantic-color-background-fill-ghost-neutral-hover);
-}
-
-.row[data-job-selected] {
-	background: var(--semantic-color-background-fill-selected);
-}
-
-.row:focus-visible {
-	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
-}
-
-.rowTop {
-	display: flex;
-	align-items: baseline;
-	gap: var(--semantic-dimension-space-gap-x-small);
-	min-inline-size: 0;
-}
-
-.rowName {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	font-size: var(--semantic-typography-ui-secondary-font-size);
-}
-
-.rowFacts {
-	color: var(--semantic-color-text-secondary);
-	font-size: var(--semantic-typography-ui-tertiary-font-size);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.mark {
-	flex: none;
-	font-weight: var(--semantic-font-weight-ui-selected);
-}
-
-[data-job-phase="preparing"] .mark,
-[data-job-phase="running"] .mark,
-[data-job-phase="stopping"] .mark,
-[data-job-phase="finalizing"] .mark {
-	color: var(--semantic-color-icon-information);
-}
-
-[data-job-status="completed"] .mark,
-.status[data-job-status="completed"] {
-	color: var(--semantic-color-icon-positive);
-}
-
-[data-job-status="failed"] .mark,
-[data-job-status="failed"] .status,
-.status[data-job-status="failed"] {
-	color: var(--semantic-color-text-negative);
-}
-
-[data-job-status="partial"] .mark,
-[data-job-status="cancelled"] .mark,
-[data-job-status="timeout"] .mark,
-[data-job-status="interrupted"] .mark {
-	color: var(--semantic-color-icon-warning);
-}
-
-.dot {
-	flex: none;
-	inline-size: 6px;
-	block-size: 6px;
-	border-radius: var(--semantic-dimension-radius-full);
-	background: var(--semantic-color-icon-information);
-}
-
-.detail {
-	display: flex;
-	flex: 1;
-	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-small);
-	min-inline-size: 0;
-	min-block-size: 0;
-	padding-block-start: var(--semantic-dimension-space-padding-x-small);
-	overflow-y: auto;
-	overscroll-behavior: contain;
-}
-
-@container (min-width: 560px) {
 	.detail {
-		padding-inline-start: var(--semantic-dimension-space-padding-small);
-		padding-block-start: 0;
+		padding-block-start: var(--semantic-dimension-space-padding-xx-small);
+		padding-inline-start: var(--semantic-dimension-space-padding-x-large);
 	}
 }
 
-.head {
-	display: flex;
-	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-xx-small);
+@container jobs-detail (width >= 56rem) {
+	.columns {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 18rem;
+		gap: var(--semantic-dimension-space-gap-large);
+		align-items: start;
+	}
 }
 
-.task {
-	font-size: var(--semantic-typography-ui-primary-font-size);
-	font-weight: var(--semantic-typography-ui-primary-font-weight);
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-}
+/* Text and controls every part shares. */
 
-.facts {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--semantic-dimension-space-gap-x-small);
-	color: var(--semantic-color-text-secondary);
-	font-size: var(--semantic-typography-ui-secondary-font-size);
-}
-
-.status {
+.name {
+	overflow: hidden;
 	font-weight: var(--semantic-font-weight-ui-selected);
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
-.unread {
-	color: var(--semantic-color-text-link);
-	font-weight: var(--semantic-font-weight-ui-selected);
-}
-
-.actions {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--semantic-dimension-space-gap-x-small);
-	align-items: center;
-}
-
-.section {
-	display: flex;
-	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-xx-small);
-	min-inline-size: 0;
-}
-
-.heading {
-	margin: 0;
+.meta {
 	color: var(--semantic-color-text-secondary);
-	font-size: var(--semantic-typography-ui-tertiary-font-size);
-	font-weight: var(--semantic-font-weight-ui-selected);
-	text-transform: uppercase;
-	letter-spacing: 0.04em;
-}
-
-.run,
-.root,
-.note,
-.path {
-	font-size: var(--semantic-typography-ui-secondary-font-size);
-	overflow-wrap: anywhere;
-}
-
-.progress {
-	color: var(--semantic-color-text-secondary);
-}
-
-.result {
-	display: flex;
-	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-xx-small);
-	padding: var(--semantic-dimension-space-padding-x-small);
-	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
-	border-radius: var(--semantic-dimension-radius-small);
-	min-inline-size: 0;
-}
-
-.resultHead {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--semantic-dimension-space-gap-x-small);
-	align-items: baseline;
-	font-size: var(--semantic-typography-ui-secondary-font-size);
-}
-
-.result[data-job-result="failed"] .resultHead {
-	color: var(--semantic-color-text-negative);
-}
-
-.preview,
-.log {
-	margin: 0;
-	padding: var(--semantic-dimension-space-padding-x-small);
-	border-radius: var(--semantic-dimension-radius-small);
-	background: var(--semantic-color-background-fill-secondary);
-	font-family: var(--semantic-typography-code-secondary-font-family);
-	font-size: var(--semantic-typography-code-secondary);
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-	max-block-size: 16rem;
-	overflow-y: auto;
-}
-
-.log {
-	max-block-size: 24rem;
-}
-
-.mono {
-	font-family: var(--semantic-typography-code-secondary-font-family);
-	font-size: var(--semantic-typography-code-secondary);
+	font: var(--jobs-caption);
+	font-variant-numeric: tabular-nums;
 }
 
 .faded {
@@ -274,27 +199,1054 @@
 	color: var(--semantic-color-text-negative);
 }
 
-.errorText {
+.none {
+	padding: var(--semantic-dimension-space-padding-x-large) var(--semantic-dimension-space-padding-large);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	text-align: center;
+}
+
+.unread {
+	color: var(--semantic-color-text-link);
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+/* What people read and may copy: selection is off by default in the app. */
+.task,
+.prose,
+.stepBody,
+.resultError,
+.note,
+.log,
+.stat {
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.textButton {
+	position: relative;
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	align-self: flex-start;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-small);
+	border: none;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	text-align: start;
+	cursor: pointer;
+	transition:
+		background var(--semantic-transition-feedback),
+		color var(--semantic-transition-feedback);
+}
+
+.textButton:hover:not(:disabled) {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	color: var(--semantic-color-text-primary);
+}
+
+.textButton:disabled {
+	opacity: var(--semantic-number-opacity-disabled);
+	cursor: default;
+}
+
+/* Its words, not its padding, line up with what's above them. */
+:is(.taskBox, .outputHead, .resultFoot, .root, .step) > .textButton {
+	margin-inline-start: calc(-1 * var(--semantic-dimension-space-padding-small));
+}
+
+:is(.sectionHead, .resultHead) > .textButton {
+	align-self: center;
+	margin-inline: auto calc(-1 * var(--semantic-dimension-space-padding-small));
+}
+
+@media (pointer: coarse) {
+	.textButton::after {
+		content: "";
+		position: absolute;
+		inset: calc(-1 * var(--semantic-dimension-space-padding-medium)) 0;
+	}
+}
+
+.textButton:focus-visible,
+.chip:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+/* Inside its edge: the scroller or card around these would cut a halo outside them. */
+.row:focus-visible,
+.path:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-halo));
+}
+
+:is(.badge, .fact, .textButton, .rowFacts, .rootTop, .note, .pathCopy) > svg {
+	flex: none;
+}
+
+.spinner {
+	display: inline-block;
+	flex: none;
+	box-sizing: border-box;
+	border: var(--semantic-dimension-border-width-medium) solid
+		color-mix(in oklab, var(--semantic-color-icon-information) 25%, transparent);
+	border-block-start-color: var(--semantic-color-icon-information);
+	border-radius: var(--semantic-dimension-radius-full);
+	animation: jobs-spin 0.9s linear infinite;
+}
+
+.badge {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-medium)
+		var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-small);
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--tone-fill);
+	color: var(--tone-on-fill);
+	font: var(--semantic-typography-ui-tertiary);
+	white-space: nowrap;
+}
+
+/* A length of time used, moving with the clock's own second. */
+.bar {
+	display: block;
+	flex: 1;
+	block-size: var(--semantic-dimension-size-xxx-small);
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-border-secondary);
+	overflow: hidden;
+}
+
+.bar > span {
+	display: block;
+	block-size: 100%;
+	border-radius: inherit;
+	background: var(--semantic-color-border-primary);
+	transition:
+		inline-size 1s linear,
+		background var(--semantic-transition-feedback);
+}
+
+.bar[data-bar-active] > span {
+	background: var(--semantic-color-icon-information);
+}
+
+.bar[data-timeout-state="warning"] > span {
+	background: var(--semantic-color-icon-warning);
+}
+
+.bar[data-timeout-state="negative"] > span {
+	background: var(--semantic-color-icon-negative);
+}
+
+/* The pane's list. */
+
+.row {
+	display: grid;
+	flex: none;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: var(--semantic-dimension-space-padding-medium);
+	border: none;
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	text-align: start;
+	cursor: pointer;
+	transition: background var(--semantic-transition-feedback);
+}
+
+.row:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.row[data-job-selected] {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.mark {
+	display: grid;
+	place-items: center;
+	inline-size: var(--semantic-dimension-size-small);
+	block-size: var(--semantic-dimension-size-small);
+	margin-block-start: var(--semantic-dimension-space-padding-xx-small);
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--tone-fill);
+	color: var(--tone-on-fill);
+}
+
+.rowBody {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	min-inline-size: 0;
+}
+
+.rowLine {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}
+
+.rowName {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+:is(.row[data-job-selected], .row[data-job-unread]) .rowName {
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+.rowTime,
+.rowFacts {
+	color: var(--semantic-color-text-secondary);
+	font: var(--jobs-caption);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.rowTime {
+	flex: none;
+}
+
+.rowFacts {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+}
+
+.rowBackends {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.rowState {
+	color: var(--tone);
+}
+
+.rowBackends ~ span::before,
+.runPhase + span::before {
+	content: "·" / "";
+	padding-inline-end: var(--semantic-dimension-space-gap-x-small);
+	color: var(--semantic-color-text-secondary);
+}
+
+.dot {
+	flex: none;
+	inline-size: var(--semantic-dimension-size-xx-small);
+	block-size: var(--semantic-dimension-size-xx-small);
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-icon-information);
+}
+
+.row .bar {
+	flex: none;
+	block-size: var(--semantic-dimension-border-width-medium);
+	margin-block-start: var(--semantic-dimension-space-padding-x-small);
+}
+
+/* A job's header. */
+
+.head {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}
+
+.headTop {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-gap-small);
+	min-block-size: var(--semantic-dimension-size-small);
+}
+
+.headTop .unread {
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	margin-inline-start: auto;
+}
+
+.actions button {
+	font-size: var(--semantic-typography-ui-secondary-font-size);
+	line-height: var(--semantic-typography-ui-secondary-line-height);
+}
+
+.taskBox {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	min-inline-size: 0;
+}
+
+.task {
+	max-inline-size: var(--semantic-dimension-size-max-width-text);
+	color: var(--semantic-color-text-secondary);
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.task[data-clamped] {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 4;
+	line-clamp: 4;
+}
+
+.taskTitle {
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-label);
+}
+
+.facts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-padding-large);
+	min-inline-size: 0;
+}
+
+.fact {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--jobs-caption);
+	font-variant-numeric: tabular-nums;
+}
+
+.fact > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.stepper {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: var(--semantic-dimension-space-gap-x-small);
+	margin-block-start: var(--semantic-dimension-space-padding-x-small);
+}
+
+.stepperStep {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+}
+
+.stepperBar {
+	position: relative;
+	block-size: var(--semantic-dimension-size-xxx-small);
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-border-secondary);
+	overflow: hidden;
+	transition: background var(--semantic-transition-fade-content);
+}
+
+.stepperStep:not([data-step-state="todo"]) .stepperBar {
+	background: var(--tone);
+}
+
+/* A settled job's track is a finished line, not news: thinner than one on its way. */
+.stepper[data-phase-stepper="settled"] .stepperBar {
+	block-size: var(--semantic-dimension-border-width-medium);
+}
+
+.stepper:not([data-phase-stepper="settled"]) [data-step-state="current"] .stepperBar::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(
+		to right,
+		transparent,
+		color-mix(in oklab, var(--semantic-color-background-canvas) 70%, transparent),
+		transparent
+	);
+	animation: jobs-sweep 1.8s var(--semantic-transition-pulse-timing-function) infinite;
+}
+
+.stepperName {
+	overflow: hidden;
+	color: var(--semantic-color-text-secondary);
+	font: var(--jobs-caption);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.stepperStep[data-step-state="current"] .stepperName {
+	color: var(--tone);
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+/* Sections and cards. */
+
+.section {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}
+
+.sectionHead {
+	display: flex;
+	align-items: center;
+	min-inline-size: 0;
+}
+
+.heading {
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.card {
+	min-inline-size: 0;
+	border: var(--jobs-line);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-surface);
+	overflow: clip;
+	transition:
+		border-color var(--semantic-transition-fade-content),
+		box-shadow var(--semantic-transition-fade-content);
+}
+
+.card[data-run-active] {
+	border-color: color-mix(in oklab, var(--tone) 45%, var(--semantic-color-border-secondary));
+	box-shadow: 0 0 0 var(--semantic-dimension-border-width-focus-halo) color-mix(in oklab, var(--tone) 8%, transparent);
+}
+
+.placeholder {
+	max-inline-size: none;
+	padding: var(--jobs-inset);
+	border: var(--semantic-dimension-border-width-default) dashed var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	color: var(--semantic-color-text-secondary);
+	font: var(--jobs-caption);
+	text-align: center;
+}
+
+/* A run. */
+
+.runHead {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: var(--jobs-inset);
+}
+
+.avatar {
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: var(--semantic-dimension-size-medium);
+	block-size: var(--semantic-dimension-size-medium);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-icon-primary);
+}
+
+.card[data-run-active] .avatar {
+	background: var(--tone-fill);
+	color: var(--tone-on-fill);
+}
+
+.runName {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-inline-size: 0;
+}
+
+.runState {
+	display: flex;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--jobs-caption);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.runPhase {
+	overflow: hidden;
+	color: var(--tone);
+	text-overflow: ellipsis;
+}
+
+.usage {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.usageFigures {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	color: var(--semantic-color-text-secondary);
+	font: var(--jobs-caption);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.usageRate {
+	color: var(--semantic-color-text-primary);
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+.spark {
+	inline-size: var(--semantic-dimension-size-x-large);
+	block-size: var(--semantic-dimension-size-small);
+	color: var(--tone);
+}
+
+.spark polyline {
+	fill: none;
+	stroke: currentColor;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-width: 1.5;
+	vector-effect: non-scaling-stroke;
+}
+
+.spark polygon {
+	fill: currentColor;
+	opacity: 0.12;
+}
+
+.timeout {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: 0 var(--jobs-inset) var(--jobs-inset);
+}
+
+/* A run's steps: a node each on a rail, the rail's line running from node to node. */
+
+.steps {
+	padding: 0 var(--jobs-inset) var(--jobs-inset);
+}
+
+.progress {
+	padding-block-end: var(--semantic-dimension-space-padding-medium);
+	color: var(--semantic-color-text-secondary);
+	font: var(--jobs-code);
+	overflow-wrap: anywhere;
+}
+
+.timeline {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.step {
+	position: relative;
+	display: grid;
+	grid-template-columns: var(--jobs-node) minmax(0, 1fr);
+	column-gap: var(--semantic-dimension-space-gap-small);
+	align-items: start;
+	padding-block-end: var(--semantic-dimension-space-padding-medium);
+}
+
+.step:last-child {
+	padding-block-end: 0;
+}
+
+.step:not(:last-child)::before {
+	content: "";
+	position: absolute;
+	inset-block: var(--jobs-node) 0;
+	inset-inline-start: calc((var(--jobs-node) - var(--semantic-dimension-border-width-default)) / 2);
+	inline-size: var(--semantic-dimension-border-width-default);
+	background: var(--semantic-color-border-secondary);
+}
+
+.stepNode {
+	display: grid;
+	place-items: center;
+	inline-size: var(--jobs-node);
+	block-size: var(--jobs-node);
+	border-radius: var(--semantic-dimension-radius-full);
+	color: var(--tone);
+}
+
+/* A running step's ring goes around its tool's glyph. */
+.stepNode > * {
+	grid-area: 1 / 1;
+}
+
+.step[data-step-category="tool"] .stepNode {
+	background: var(--tone-fill);
+	color: var(--tone-on-fill);
+}
+
+.stepTop {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-padding-small);
+	min-block-size: var(--jobs-node);
+	min-inline-size: 0;
+	font: var(--jobs-code);
+}
+
+.stepTool,
+.command,
+.fileChip,
+.stepText {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.stepTool {
+	flex: none;
+	max-inline-size: 50%;
+	color: var(--semantic-color-text-secondary);
+}
+
+.step[data-step-state="active"] .stepTool {
+	color: var(--tone);
+}
+
+.stepText {
+	color: var(--semantic-color-text-secondary);
+	font: var(--jobs-caption);
+}
+
+.fileChip {
+	padding-inline: var(--semantic-dimension-space-padding-x-small);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.duration {
+	flex: none;
+	margin-inline-start: auto;
+	color: var(--semantic-color-text-secondary);
+	font: var(--jobs-caption);
+	font-variant-numeric: tabular-nums;
+}
+
+.stepDetail {
+	display: -webkit-box;
+	overflow: hidden;
+	color: var(--semantic-color-text-secondary);
+	font: var(--jobs-caption);
+	overflow-wrap: anywhere;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
+}
+
+.step[data-step-state="error"] .stepDetail {
+	color: var(--semantic-color-text-negative);
+	-webkit-line-clamp: 6;
+	line-clamp: 6;
+}
+
+.pending {
+	align-self: center;
+	color: var(--semantic-color-text-secondary);
+	font: var(--jobs-caption);
+	animation: jobs-pulse 1.6s var(--semantic-transition-pulse-timing-function) infinite;
+}
+
+/* A run's output: the card's foot, on the page's own ground. */
+
+.output {
+	border-block-start: var(--jobs-line);
+	background: var(--semantic-color-background-canvas);
+}
+
+.outputHead {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: var(--semantic-dimension-space-padding-small) var(--jobs-inset);
+}
+
+.outputHead > .textButton {
+	align-self: center;
+}
+
+.writing {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	color: var(--tone);
+	font: var(--jobs-caption);
+}
+
+.writing::before {
+	content: "";
+	inline-size: var(--semantic-dimension-space-padding-small);
+	block-size: var(--semantic-dimension-space-padding-small);
+	border-radius: var(--semantic-dimension-radius-full);
+	background: currentColor;
+	animation: jobs-pulse 1.6s var(--semantic-transition-pulse-timing-function) infinite;
+}
+
+.outputBody {
+	max-block-size: calc(var(--semantic-dimension-size-x-large) * 6);
+	padding: var(--semantic-dimension-space-padding-xx-small) var(--jobs-inset) var(--jobs-inset);
+	overflow-y: auto;
+}
+
+/* The caret after the last word written, where the text ends in words. */
+.outputBody[data-writing] > * > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
+.outputBody[data-writing] > * > :is(ul, ol):last-child > li:last-child:not(:has(> :is(p, ul, ol)))::after {
+	content: "" / "";
+	display: inline-block;
+	inline-size: var(--semantic-dimension-border-width-medium);
+	block-size: 1em;
+	margin-inline-start: var(--semantic-dimension-space-padding-xx-small);
+	background: var(--tone);
+	vertical-align: text-bottom;
+	animation: jobs-caret 1s steps(1) infinite;
+}
+
+/* A result. */
+
+.resultHead {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-padding-large);
+	padding: var(--semantic-dimension-space-padding-medium) var(--jobs-inset);
+}
+
+.resultError {
+	margin: 0 var(--jobs-inset) var(--jobs-inset);
+	padding: var(--semantic-dimension-space-padding-medium);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-secondary-negative);
+	color: var(--semantic-color-text-on-secondary-fill-negative);
+	font: var(--jobs-caption);
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.resultBody {
+	padding: var(--semantic-dimension-space-padding-x-small) var(--jobs-inset) var(--jobs-inset);
+}
+
+.resultBody[data-clamped] {
+	max-block-size: calc(var(--semantic-dimension-size-x-large) * 5);
+	overflow: hidden;
+}
+
+.resultBody[data-cut] {
+	mask-image: linear-gradient(
+		to bottom,
+		black calc(100% - var(--semantic-dimension-size-scroll-area-fade) * 2),
+		transparent
+	);
+}
+
+.resultFoot {
+	display: flex;
+	padding: var(--semantic-dimension-space-padding-xx-small) var(--jobs-inset) var(--semantic-dimension-space-padding-medium);
+}
+
+/*
+ * Markdown at a card's size: Elanor draws it for a page, its headings a page's titles. Its own rules sit in cascade
+ * layers, so these win as they are. `.prose > *` is Markdown's root, its children the text's blocks.
+ */
+
+.prose {
+	/* The code blocks' own style, their copy button's height with it. */
+	--semantic-typography-code-primary: var(--jobs-code-block);
+
+	overflow-wrap: anywhere;
+}
+
+.prose :is(p, li, ul, ol, blockquote) {
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.prose > * > * {
+	margin-block: 0;
+}
+
+.prose > * > * + * {
+	margin-block-start: var(--semantic-dimension-space-gap-small);
+}
+
+.prose :is(h1, h2, h3, h4, h5, h6) {
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+	letter-spacing: normal;
+}
+
+.prose h1 {
+	font-size: var(--semantic-typography-ui-primary-font-size);
+}
+
+.prose :is(h4, h5, h6) {
+	color: var(--semantic-color-text-secondary);
+}
+
+.prose > * > * + :is(h1, h2, h3, h4, h5, h6) {
+	margin-block-start: var(--semantic-dimension-space-gap-medium);
+}
+
+.prose > * > :is(h1, h2, h3, h4, h5, h6) + * {
+	margin-block-start: var(--semantic-dimension-space-gap-x-small);
+}
+
+.prose li + li,
+.prose li > * + :is(p, blockquote, div),
+.prose li > :is(ul, ol) {
+	margin-block-start: var(--semantic-dimension-space-gap-x-small);
+}
+
+.prose blockquote {
+	padding-inline-start: var(--semantic-dimension-space-padding-large);
+	border-inline-start: var(--semantic-dimension-border-width-medium) solid var(--semantic-color-border-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+
+.prose blockquote p {
+	color: inherit;
+}
+
+.prose blockquote::before {
+	content: none;
+}
+
+.prose :not(pre) > code {
+	padding: 0.1em 0.35em;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-secondary);
+	font-size: 0.875em;
+}
+
+.prose pre {
+	padding-inline-start: var(--semantic-dimension-space-padding-large);
+}
+
+.prose table {
+	font: var(--jobs-caption);
+}
+
+.prose :is(th, td) {
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-medium);
+}
+
+.prose th {
+	color: var(--semantic-color-text-secondary);
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+/* Lines in a card: workspace roots and files. */
+
+.lines > * + * {
+	border-block-start: var(--jobs-line);
+}
+
+.root {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	padding: var(--semantic-dimension-space-padding-medium) var(--jobs-inset);
+}
+
+.rootTop {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}
+
+.rootTop > svg {
+	color: var(--semantic-color-icon-secondary);
+}
+
+.incomplete {
+	display: inline-flex;
+	flex: none;
+	color: var(--semantic-color-icon-warning);
+}
+
+.counts {
+	display: flex;
+	flex: none;
+	gap: var(--semantic-dimension-space-gap-small);
+	margin-inline-start: auto;
+	font: var(--semantic-typography-ui-tertiary);
+	font-variant-numeric: tabular-nums;
+}
+
+.added {
+	color: var(--semantic-color-text-positive);
+}
+
+.removed {
 	color: var(--semantic-color-text-negative);
 }
 
-.none {
+.stat {
+	max-block-size: calc(var(--semantic-dimension-size-x-large) * 5);
+	margin: 0;
 	color: var(--semantic-color-text-secondary);
-	padding: var(--semantic-dimension-space-padding-small);
+	font: var(--jobs-code);
+	overflow: auto;
+	white-space: pre;
 }
+
+.path {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	box-sizing: border-box;
+	inline-size: 100%;
+	padding: var(--semantic-dimension-space-padding-medium) var(--jobs-inset);
+	border: none;
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: var(--jobs-caption);
+	text-align: start;
+	cursor: pointer;
+	transition: background var(--semantic-transition-feedback);
+}
+
+.path:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.pathLabel {
+	flex: none;
+	min-inline-size: var(--semantic-dimension-size-large);
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+.pathText {
+	display: flex;
+	flex: 1;
+	min-inline-size: 0;
+	font: var(--jobs-code);
+	white-space: nowrap;
+}
+
+.pathFolder,
+.pathName {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.pathFolder {
+	flex-shrink: 1000;
+	color: var(--semantic-color-text-secondary);
+}
+
+.pathCopy {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	color: var(--semantic-color-text-secondary);
+	transition: opacity var(--semantic-transition-feedback);
+}
+
+.path[data-copied] .pathCopy {
+	color: var(--semantic-color-text-positive);
+}
+
+@media (hover: hover) {
+	.path:not(:hover, :focus-visible, [data-copied]) .pathCopy {
+		opacity: 0;
+	}
+}
+
+.notes {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.note {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--jobs-caption);
+	overflow-wrap: anywhere;
+}
+
+.note > span {
+	min-inline-size: 0;
+}
+
+/* The raw log: a quiet well with a height of its own. */
+
+.log {
+	max-block-size: calc(var(--semantic-dimension-size-x-large) * 5);
+	margin: 0;
+	padding: var(--semantic-dimension-space-padding-medium) var(--jobs-inset);
+	border: var(--jobs-line);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-secondary);
+	font: var(--jobs-code-block);
+	overflow-wrap: anywhere;
+	overflow-y: auto;
+	white-space: pre-wrap;
+}
+
+.log[data-log-empty] {
+	font: var(--jobs-caption);
+}
+
+@container jobs-detail (width >= 56rem) {
+	.outputBody,
+	.log {
+		max-block-size: calc(var(--semantic-dimension-size-x-large) * 8);
+	}
+}
+
+/* The composer's chip, outside the pane and its variables. */
 
 .chip {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--semantic-dimension-space-gap-x-small);
-	padding: 2px var(--semantic-dimension-space-padding-x-small);
+	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-medium);
 	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
 	border-radius: var(--semantic-dimension-radius-full);
 	background: transparent;
 	color: var(--semantic-color-text-primary);
-	font: inherit;
-	font-size: var(--semantic-typography-ui-secondary-font-size);
+	font: var(--semantic-typography-ui-secondary);
 	cursor: pointer;
+	transition: background var(--semantic-transition-feedback);
 }
 
 .chip:hover {
@@ -306,14 +1258,165 @@
 	block-size: var(--semantic-dimension-size-icon-small);
 }
 
-.session {
+/* Less motion: only the spinner still turns, slowly, as it alone says something works. The rules it stills name their
+ * element by its state, so `!important` rather than each selector again. */
+@media (prefers-reduced-motion: reduce) {
+	.spinner {
+		animation-duration: 2.4s;
+	}
+
+	.pending,
+	.writing::before,
+	.outputBody ::after {
+		animation: none !important;
+	}
+
+	.stepperBar::after {
+		content: none !important;
+	}
+
+	.bar > span {
+		transition: none;
+	}
+}
+
+/* A finished job's completion card in the transcript (job-finished.tsx). */
+
+.finished {
 	display: flex;
-	flex: 1;
 	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-small);
+	gap: var(--semantic-dimension-space-gap-x-small);
 	min-inline-size: 0;
-	min-block-size: 0;
-	padding: var(--semantic-dimension-space-padding-small);
-	overflow-y: auto;
-	overscroll-behavior: contain;
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-inline-start: 3px solid var(--semantic-color-border-information);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.finished[data-status="completed"] {
+	border-inline-start-color: var(--semantic-color-border-positive);
+}
+
+.finished[data-status="failed"] {
+	border-inline-start-color: var(--semantic-color-border-negative);
+}
+
+.finished[data-status="partial"],
+.finished[data-status="cancelled"],
+.finished[data-status="timeout"],
+.finished[data-status="interrupted"] {
+	border-inline-start-color: var(--semantic-color-border-warning);
+}
+
+.finishedHead {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.finishedBadge {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 2px 9px;
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-full);
+	font-size: var(--semantic-typography-ui-secondary-font-size);
+	font-weight: var(--semantic-font-weight-ui-selected);
+	white-space: nowrap;
+}
+
+.finishedBadge[data-tone="positive"] {
+	border-color: var(--semantic-color-border-positive);
+	background: var(--semantic-color-background-fill-secondary-positive);
+	color: var(--semantic-color-text-positive);
+}
+
+.finishedBadge[data-tone="negative"] {
+	border-color: var(--semantic-color-border-negative);
+	background: var(--semantic-color-background-fill-secondary-negative);
+	color: var(--semantic-color-text-negative);
+}
+
+.finishedBadge[data-tone="warning"] {
+	border-color: var(--semantic-color-border-warning);
+	background: var(--semantic-color-background-fill-secondary-warning);
+	color: var(--semantic-color-text-warning);
+}
+
+.finishedMeta {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	color: var(--semantic-color-text-secondary);
+	font-size: var(--semantic-typography-ui-tertiary-font-size);
+	min-inline-size: 0;
+}
+
+.finishedFact {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-inline-size: 0;
+}
+
+.finishedTask {
+	color: var(--semantic-color-text-primary);
+	font-size: var(--semantic-typography-ui-primary-font-size);
+	font-weight: var(--semantic-font-weight-ui-selected);
+	line-height: 1.35;
+	overflow-wrap: anywhere;
+}
+
+.finishedPreview {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+	overflow: hidden;
+	color: var(--semantic-color-text-secondary);
+	font-size: var(--semantic-typography-ui-secondary-font-size);
+	line-height: 1.45;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.finishedError {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+	color: var(--semantic-color-text-negative);
+	font-size: var(--semantic-typography-ui-secondary-font-size);
+	line-height: 1.45;
+	overflow-wrap: anywhere;
+}
+
+.finishedFoot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+}
+
+.finishedChanges {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	color: var(--semantic-color-text-secondary);
+	font-size: var(--semantic-typography-ui-tertiary-font-size);
+	min-inline-size: 0;
+}
+
+.finishedActions {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	margin-inline-start: auto;
 }

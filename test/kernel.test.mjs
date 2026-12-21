@@ -797,3 +797,139 @@ test("late adapter events cannot revise a settled snapshot", async (t) => {
   context.emit({ type: "finished", outcome: "failed" });
   assert.deepEqual(owner.snapshot(job.id), before);
 });
+
+test("progress events become run steps, live text and usage samples", async (t) => {
+  const { JobRuntime } = await implementation("runtime");
+  const root = await fixture(t);
+  const gate = deferred();
+  const seen = deferred();
+  const runtime = new JobRuntime({
+    root,
+    sessionId: "test",
+    adapters: {
+      pi: {
+        run: async (_spec, context) => {
+          context.emit({
+            type: "progress",
+            category: "tool",
+            text: "read_file /x/web.tsx",
+            step: {
+              state: "active",
+              tool: "read_file",
+              target: "/x/web.tsx",
+            },
+          });
+          context.emit({
+            type: "progress",
+            category: "tool",
+            text: "read_file /x/web.tsx · 12 lines",
+            step: {
+              state: "done",
+              tool: "read_file",
+              target: "/x/web.tsx",
+              detail: "12 lines",
+              durationMs: 250,
+            },
+          });
+          context.emit({
+            type: "progress",
+            category: "text",
+            text: "Generating response",
+            delta: "Hello ",
+          });
+          context.emit({
+            type: "progress",
+            category: "text",
+            text: "Generating response",
+            delta: "world",
+          });
+          context.emit({
+            type: "usage",
+            totals: {
+              inputTokens: 100,
+              outputTokens: 10,
+              completeness: "interim",
+            },
+          });
+          context.emit({
+            type: "usage",
+            totals: {
+              inputTokens: 120,
+              outputTokens: 25,
+              completeness: "interim",
+            },
+          });
+          context.emit({
+            type: "progress",
+            category: "status",
+            text: "Plan updated",
+          });
+          context.emit({
+            type: "progress",
+            category: "tool",
+            text: "bash",
+            step: { state: "active", tool: "bash" },
+          });
+          await gate.promise;
+          return {
+            outcome: "succeeded",
+            text: "Hello world",
+            usage: { completeness: "final" },
+            cleanupConfirmed: true,
+          };
+        },
+      },
+    },
+  });
+  t.after(() => runtime.shutdown());
+  const job = runtime.submit({
+    task: "test",
+    cwd: root,
+    notify: "none",
+  });
+  runtime.subscribe(job.id, () => {
+    const run = runtime.snapshot(job.id).runs.pi;
+    if (run?.usage?.outputTokens === 25) seen.resolve();
+  });
+  await Promise.race([
+    seen.promise,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error("no live progress")), 1500),
+    ),
+  ]);
+  const live = runtime.snapshot(job.id).runs.pi;
+  assert.equal(live.text, "Hello world");
+  assert.equal(live.usage.outputTokens, 25);
+  assert.deepEqual(
+    live.usageSamples.map((sample) => sample.out),
+    [10, 25],
+  );
+  assert.deepEqual(live.steps, [
+    {
+      at: live.steps[0].at,
+      category: "tool",
+      text: "read_file /x/web.tsx · 12 lines",
+      state: "done",
+      tool: "read_file",
+      target: "/x/web.tsx",
+      detail: "12 lines",
+      durationMs: 250,
+    },
+    {
+      at: live.steps[1].at,
+      category: "status",
+      text: "Plan updated",
+    },
+    {
+      at: live.steps[2].at,
+      category: "tool",
+      text: "bash",
+      state: "active",
+      tool: "bash",
+    },
+  ]);
+  gate.resolve();
+  const settled = await runtime.wait(job.id, 1500);
+  assert.equal(settled.runs.pi.steps.at(-1).state, "done");
+  assert.equal(settled.runs.pi.text, "Hello world");
+});

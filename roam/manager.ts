@@ -5,13 +5,16 @@
 
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { Ctx, Writable } from "@earendil-works/pi-roam/v1";
+import type { Ctx, PiRoamPrincipal, SessionId, Writable } from "@earendil-works/pi-roam/v1";
+import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { resolveBackends } from "../src/backends.ts";
-import { plain, report, summary } from "../src/presentation.ts";
+import { completionPointer, plain, report, summary } from "../src/presentation.ts";
 import { loadBackendRegistry, type BackendRegistry } from "../src/registry.ts";
 import { JobRuntime } from "../src/runtime.ts";
 import type { BackendPolicy, JobSnapshot } from "../src/types.ts";
+import { JobFinished, type JobFinishedData } from "./contract.ts";
 import type { JobRow, JobsAnswer, JobsLogAnswer, JobsStartArgs } from "./own.ts";
+import { jobsPlugin } from "./plugin.ts";
 import { rowOf } from "./rows.ts";
 
 /** The Pi agent directory: where jobs-backends.json and jobs/ live (shared with the Pi CLI extension). */
@@ -31,12 +34,55 @@ const jobFields = (job: JobSnapshot) => ({
 	reportPath: job.reportPath,
 });
 
+/** The server's root host: opens a context as the server (where `SessionControl` is admitted). */
+export type JobsRoot = <T>(fn: (root: Ctx<PiRoamPrincipal>) => Promise<T>) => Promise<T>;
+
+/** A result's first words for the completion card: Markdown links and marks flattened to plain prose. */
+const previewText = (text: string): string =>
+	plain(text)
+		.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+		.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+		.replace(/^#{1,6}\s+/gm, "")
+		.replace(/[`*_~]+/g, "")
+		.replace(/\s+/g, " ")
+		.trim()
+		.slice(0, 320);
+
+/** What the transcript draws of a finished job: its status, task, facts, a short preview and its changes. */
+const finishedData = (job: JobSnapshot, line: string): JobFinishedData => {
+	const result = job.results[0];
+	const costs = job.results
+		.map((each) => each.usage.costUsd)
+		.filter((cost): cost is number => cost !== undefined);
+	const preview = result ? previewText(result.text) : "";
+	const error = result?.error ? plain(result.error.message).trim().slice(0, 200) : "";
+	const changed = job.roots.reduce((sum, root) => sum + root.changed.length, 0);
+	const removed = job.roots.reduce((sum, root) => sum + root.removed.length, 0);
+	return {
+		jobId: job.id,
+		task: line,
+		status: job.status,
+		...(job.outcome === undefined ? {} : { outcome: job.outcome }),
+		backends: [...job.backends],
+		...(job.model !== "default" ? { model: job.model } : {}),
+		...(job.finishedAt === undefined ? {} : { elapsedMs: Math.max(0, job.finishedAt - job.startedAt) }),
+		...(costs.length ? { costUsd: costs.reduce((sum, cost) => sum + cost, 0) } : {}),
+		...(preview ? { preview } : {}),
+		...(error ? { error } : {}),
+		...(changed ? { changed } : {}),
+		...(removed ? { removed } : {}),
+	};
+};
+
 /** The jobs runtimes, one per session, and the rows they publish. */
 export class JobsManager {
 	private readonly sessions = new Map<string, { runtime: JobRuntime; registry: BackendRegistry }>();
 	private registryPromise: Promise<BackendRegistry> | undefined;
 
-	constructor(private readonly rows: Writable<Record<string, JobRow[]>>) {}
+	constructor(
+		private readonly rows: Writable<Record<string, JobRow[]>>,
+		private readonly root: JobsRoot,
+	) {}
 
 	private registry(): Promise<BackendRegistry> {
 		this.registryPromise ??= loadBackendRegistry(AGENT_DIR, process.env);
@@ -53,11 +99,30 @@ export class JobsManager {
 			adapters: registry.createAdapters(process.env),
 			registry,
 			onChange: () => this.publish(sessionId),
+			notify: (job) => this.notify(sessionId, job),
 		});
 		const made = { runtime, registry };
 		this.sessions.set(sessionId, made);
 		this.publish(sessionId);
 		return made;
+	}
+
+	/** Puts a settled job's completion pointer in front of the session's main agent, as the Jobs plugin. */
+	private async notify(sessionId: string, job: JobSnapshot): Promise<void> {
+		await this.root(async (root) => {
+			const control = await root.get(SessionControl, { session: sessionId as SessionId });
+			const line = job.task.split("\n")[0]?.trim().slice(0, 120) || job.id;
+			await control.send(
+				{
+					text: `Background job finished (${job.status}): ${line}\n${completionPointer(job)}`,
+					author: { kind: "plugin", plugin: jobsPlugin.name, name: "Jobs" },
+					entry: { kind: JobFinished.kind, data: finishedData(job, line) },
+					requestId: `jobs:${job.id}:completion`,
+					whenBusy: "followUp",
+				},
+				root,
+			);
+		});
 	}
 
 	/** Publishes session `sessionId`'s owned jobs, newest first. */

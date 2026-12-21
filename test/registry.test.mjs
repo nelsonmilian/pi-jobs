@@ -275,7 +275,7 @@ test("timeout overrides above the tool maximum are rejected", async (t) => {
   );
   const registry = await loadBackendRegistry(agentDir, {});
   assert.ok(registry.errors.some((error) => /timeout/i.test(error)));
-  assert.equal(registry.get("codex").policy.timeouts.maxMs, 300000);
+  assert.equal(registry.get("codex").policy.timeouts.maxMs, 3600000);
 });
 
 test("workspace-writing modules must declare a write gate", async () => {

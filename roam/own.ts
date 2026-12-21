@@ -46,11 +46,81 @@ export type JobResultRow = {
 	costUsd?: number;
 };
 
+/** One tool or status step of a run, as the timeline shows it. */
+export const JobStepRow = obj({
+	at: int(),
+	category: oneOf("tool", "status"),
+	text: str(),
+	state: opt(oneOf("active", "done", "error")),
+	tool: opt(str()),
+	target: opt(str()),
+	detail: opt(str()),
+	durationMs: opt(int()),
+});
+
+/** One tool or status step of a run (see `JobStepRow`). */
+export type JobStepRow = {
+	at: number;
+	category: "tool" | "status";
+	text: string;
+	state?: "active" | "done" | "error";
+	tool?: string;
+	target?: string;
+	detail?: string;
+	durationMs?: number;
+};
+
+/** A run's token usage so far. */
+export const JobUsageRow = obj({
+	inputTokens: opt(num()),
+	outputTokens: opt(num()),
+	cacheReadTokens: opt(num()),
+	cacheWriteTokens: opt(num()),
+	costUsd: opt(num()),
+	completeness: oneOf("interim", "final", "unknown"),
+});
+
+/** A run's token usage so far (see `JobUsageRow`). */
+export type JobUsageRow = {
+	inputTokens?: number;
+	outputTokens?: number;
+	cacheReadTokens?: number;
+	cacheWriteTokens?: number;
+	costUsd?: number;
+	completeness: "interim" | "final" | "unknown";
+};
+
+/** One reading of a run's output tokens, for the live rate and sparkline. */
+export const JobUsageSampleRow = obj({ at: int(), out: int() });
+
+/** One reading of a run's output tokens (see `JobUsageSampleRow`). */
+export type JobUsageSampleRow = { at: number; out: number };
+
 /** One backend run of a job. */
-export const JobRunRow = obj({ backend: str(), phase: str(), progress: opt(str()) });
+export const JobRunRow = obj({
+	backend: str(),
+	phase: str(),
+	progress: opt(str()),
+	steps: opt(arr(JobStepRow)),
+	text: opt(str()),
+	usage: opt(JobUsageRow),
+	usageSamples: opt(arr(JobUsageSampleRow)),
+	startedAt: opt(int()),
+	timeoutMs: opt(int()),
+});
 
 /** One backend run of a job (see `JobRunRow`). */
-export type JobRunRow = { backend: string; phase: string; progress?: string };
+export type JobRunRow = {
+	backend: string;
+	phase: string;
+	progress?: string;
+	steps?: JobStepRow[];
+	text?: string;
+	usage?: JobUsageRow;
+	usageSamples?: JobUsageSampleRow[];
+	startedAt?: number;
+	timeoutMs?: number;
+};
 
 /** A workspace root's observed changes. */
 export const JobRootRow = obj({
