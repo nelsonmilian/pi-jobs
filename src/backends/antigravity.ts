@@ -155,6 +155,34 @@ export async function prepareAntigravity(
   });
 }
 
+function firstLine(text: string): string {
+  const line = text.split("\n", 1)[0]?.trim() ?? "";
+  return line.length > 160 ? `${line.slice(0, 157)}...` : line;
+}
+
+/** A tool step as one line: the tool, its target, and the outcome when the step ends. */
+function toolLabel(update: Record<string, unknown> | undefined): string {
+  const info = isRecord(update?.tool_info) ? update.tool_info : undefined;
+  const name =
+    typeof update?.tool_name === "string"
+      ? update.tool_name
+      : typeof info?.name === "string"
+        ? info.name
+        : "tool";
+  const params = isRecord(info?.parameters) ? info.parameters : undefined;
+  const target =
+    typeof params?.Path === "string"
+      ? params.Path
+      : typeof params?.CommandLine === "string"
+        ? params.CommandLine
+        : typeof params?.path === "string"
+          ? params.path
+          : typeof params?.Command === "string"
+            ? params.Command
+            : undefined;
+  return target ? `${name} ${firstLine(target)}` : name;
+}
+
 function createAntigravityProtocol(): DriverProtocol {
   return {
     async initialize(ctx) {
@@ -182,14 +210,51 @@ function createAntigravityProtocol(): DriverProtocol {
         const update = isRecord(record.step_update)
           ? record.step_update
           : undefined;
-        ctx.emit({
-          type: "progress",
-          category: "text",
-          text:
-            typeof update?.text_delta === "string"
-              ? update.text_delta
-              : "step update",
-        });
+        const stepType =
+          typeof update?.step_type === "string" ? update.step_type : undefined;
+        const state =
+          typeof update?.state === "string" ? update.state : undefined;
+        if (stepType === "tool") {
+          const info = isRecord(update?.tool_info)
+            ? update.tool_info
+            : undefined;
+          const error = isRecord(info?.error) ? info.error : undefined;
+          const label = toolLabel(update);
+          const detail =
+            state === "ERROR"
+              ? `error: ${firstLine(
+                  typeof error?.message === "string" ? error.message : "",
+                )}`
+              : state === "DONE"
+                ? (firstLine(
+                    typeof info?.output === "string" ? info.output : "",
+                  ) || "done")
+                : undefined;
+          ctx.emit({
+            type: "progress",
+            category: "tool",
+            text: detail ? `${label} · ${detail}` : label,
+          });
+          return;
+        }
+        if (stepType === "agent_response") {
+          if (state === "ACTIVE")
+            ctx.emit({
+              type: "progress",
+              category: "text",
+              text:
+                typeof update?.text_delta === "string"
+                  ? update.text_delta
+                  : "Generating response",
+            });
+          return;
+        }
+        if (stepType && stepType !== "user_input")
+          ctx.emit({
+            type: "progress",
+            category: "status",
+            text: `${stepType}${state ? ` · ${state.toLowerCase()}` : ""}`,
+          });
       }
       if (record.event === "result") {
         const result = isRecord(record.result) ? record.result : undefined;

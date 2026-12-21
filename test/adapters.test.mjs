@@ -141,6 +141,94 @@ test("Grok and Antigravity retain their own result semantics", async (t) => {
   assert.equal(agy.result.outcome, "succeeded");
   assert.equal(agy.result.text, "answer");
 });
+test("Antigravity reports tool steps, their outcome and text progress", async (t) => {
+  const { result, events } = await run(
+    t,
+    "antigravity",
+    emit([
+      { event: "init", init: { model: "gemini-4-neon-high" } },
+      {
+        event: "step_update",
+        step_update: {
+          step_index: 1,
+          state: "ACTIVE",
+          step_type: "tool",
+          tool_name: "read_file",
+          tool_info: {
+            name: "read_file",
+            parameters: { Path: "/Users/x/Projects/pi-tps/web.tsx" },
+          },
+        },
+      },
+      {
+        event: "step_update",
+        step_update: {
+          step_index: 1,
+          state: "DONE",
+          step_type: "tool",
+          tool_name: "read_file",
+          tool_info: {
+            name: "read_file",
+            parameters: { Path: "/Users/x/Projects/pi-tps/web.tsx" },
+            output: "233 lines, 9802 bytes",
+          },
+        },
+      },
+      {
+        event: "step_update",
+        step_update: {
+          step_index: 2,
+          state: "ERROR",
+          step_type: "tool",
+          tool_name: "run_command",
+          tool_info: {
+            name: "run_command",
+            parameters: { CommandLine: "ls /Users/x/Projects/pi-tps" },
+            error: {
+              type: "TOOL_ERROR",
+              message: "permission check failed\nDo not attempt to circumvent",
+            },
+          },
+        },
+      },
+      {
+        event: "step_update",
+        step_update: {
+          step_index: 3,
+          state: "ACTIVE",
+          step_type: "agent_response",
+          text_delta: "The name is ",
+        },
+      },
+      {
+        event: "result",
+        result: { status: "SUCCESS", response: "The name is nmilian.tps." },
+      },
+    ]),
+  );
+  assert.equal(result.outcome, "succeeded");
+  assert.equal(result.text, "The name is nmilian.tps.");
+  const tools = events.filter(
+    (event) => event.type === "progress" && event.category === "tool",
+  );
+  assert.deepEqual(
+    tools.map((event) => event.text),
+    [
+      "read_file /Users/x/Projects/pi-tps/web.tsx",
+      "read_file /Users/x/Projects/pi-tps/web.tsx · 233 lines, 9802 bytes",
+      "run_command ls /Users/x/Projects/pi-tps · error: permission check failed",
+    ],
+  );
+  // Text progress is shown as a phase, not its delta, so the job card stays one line.
+  assert.ok(
+    events.some(
+      (event) =>
+        event.type === "progress" &&
+        event.category === "text" &&
+        event.text === "Generating response",
+    ),
+  );
+});
 test("Grok streaming-json reports tool progress and completes from end", async (t) => {
   const { result, events } = await run(
     t,
