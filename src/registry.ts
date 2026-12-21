@@ -11,13 +11,25 @@ import {
   type BackendTimeouts,
   type BuiltinBackend,
   type CliAdapter,
+  type NotifyMode,
 } from "./types.ts";
 
+export interface BackendDefaults {
+  backends?: string[];
+  mode?: "workspace" | "research";
+  notify?: NotifyMode;
+  timeoutMs?: number;
+  idleTimeoutMs?: number;
+  budgetUsd?: number;
+  maxSteps?: number;
+  tags?: string[];
+}
 export interface BackendConfig {
   schemaVersion: 1;
   disabled?: string[];
   overrides?: Record<string, { enabled?: boolean; timeouts?: Partial<BackendTimeouts> }>;
   modules?: string[];
+  defaults?: BackendDefaults;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -129,6 +141,8 @@ export class BackendRegistry {
   private aliases = new Map<string, string>();
   private disabled = new Set<string>();
   private sources = new Map<string, string>();
+  /** Session defaults from jobs-backends.json, applied to requests that omit them. */
+  readonly defaults: BackendDefaults = {};
   readonly errors: string[] = [];
 
   constructor(definitions: Iterable<BackendDefinition> = []) {
@@ -196,6 +210,50 @@ export class BackendRegistry {
     if (config.disabled !== undefined && !isStringArray(config.disabled))
       this.errors.push("jobs-backends.json disabled must be an array of ids.");
     else for (const id of config.disabled ?? []) this.disable(id);
+    if (config.defaults !== undefined) {
+      if (!isRecord(config.defaults))
+        this.errors.push("jobs-backends.json defaults must be an object.");
+      else {
+        const d = config.defaults;
+        if (d.backends !== undefined) {
+          if (!isStringArray(d.backends) || !d.backends.length)
+            this.errors.push("defaults.backends must be a non-empty array of backend ids.");
+          else this.defaults.backends = [...d.backends];
+        }
+        if (d.mode !== undefined) {
+          if (d.mode !== "workspace" && d.mode !== "research")
+            this.errors.push("defaults.mode must be workspace or research.");
+          else this.defaults.mode = d.mode;
+        }
+        if (d.notify !== undefined) {
+          if (d.notify !== "brief" && d.notify !== "full" && d.notify !== "none" && d.notify !== "on-failure")
+            this.errors.push("defaults.notify must be brief, full, none, or on-failure.");
+          else this.defaults.notify = d.notify as NotifyMode;
+        }
+        for (const key of ["timeoutMs", "idleTimeoutMs"] as const) {
+          if (d[key] === undefined) continue;
+          const value = positiveTimeout(d[key]);
+          if (value === undefined)
+            this.errors.push(`defaults.${key} must be an integer between 100 and ${MAX_TIMEOUT_MS}.`);
+          else this.defaults[key] = value;
+        }
+        if (d.budgetUsd !== undefined) {
+          if (typeof d.budgetUsd !== "number" || !Number.isFinite(d.budgetUsd) || d.budgetUsd <= 0)
+            this.errors.push("defaults.budgetUsd must be a positive number.");
+          else this.defaults.budgetUsd = d.budgetUsd;
+        }
+        if (d.maxSteps !== undefined) {
+          if (typeof d.maxSteps !== "number" || !Number.isInteger(d.maxSteps) || d.maxSteps < 1 || d.maxSteps > 1000)
+            this.errors.push("defaults.maxSteps must be an integer between 1 and 1000.");
+          else this.defaults.maxSteps = d.maxSteps;
+        }
+        if (d.tags !== undefined) {
+          if (!isStringArray(d.tags))
+            this.errors.push("defaults.tags must be an array of strings.");
+          else this.defaults.tags = [...d.tags];
+        }
+      }
+    }
     if (config.overrides !== undefined) {
       if (!isRecord(config.overrides))
         this.errors.push("jobs-backends.json overrides must be an object.");

@@ -1,18 +1,21 @@
 // The `jobs` tool (behind code mode, in the namespace `nmilian__jobs__tools`): submit and manage bounded background
 // jobs through the server's jobs host. Jobs run on This device in the conversation's working folder.
 
+import { resolve } from "node:path";
 import {
 	arr,
 	bool,
 	described,
 	int,
 	map,
+	num,
 	obj,
 	oneOf,
 	opt,
 	type SessionId,
 	str,
 	union,
+	unknown,
 } from "@earendil-works/pi-roam/v1";
 import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { chord } from "@earendil-works/pi-roam/v1/worker";
@@ -31,8 +34,8 @@ const Parameters = obj({
 	reasoning: opt(Selection),
 	notify: opt(
 		described(
-			oneOf("brief", "full", "none"),
-			"brief sends a short completion pointer. full is a deprecated alias. none stays silent.",
+			oneOf("brief", "full", "none", "on-failure"),
+			"brief sends a short completion pointer. on-failure notifies only when the job does not complete successfully. full is a deprecated alias. none stays silent.",
 		),
 	),
 	jobId: opt(str({ max: 80 })),
@@ -54,8 +57,72 @@ const Parameters = obj({
 			"workspace: local read tools; write:true enables edits for one backend. research: native web tools only, task/context. Defaults to workspace for Pi or workspace inputs, otherwise research.",
 		),
 	),
-	action: opt(oneOf("backends", "start", "status", "log", "wait", "stop")),
+	action: opt(oneOf("backends", "start", "status", "log", "wait", "stop", "diff", "prune")),
 	task: opt(str({ min: 1, max: 16000 })),
+	cwd: opt(
+		described(
+			str({ max: 500 }),
+			"Working directory for this job, absolute or relative to the conversation folder. Defaults to the conversation folder.",
+		),
+	),
+	tags: opt(
+		described(
+			arr(str({ max: 32 }), { max: 8 }),
+			"Free-form labels for grouping and filtering in the Jobs pane.",
+		),
+	),
+	dependsOn: opt(
+		described(
+			arr(str({ max: 80 }), { max: 8 }),
+			"Job ids that must settle successfully before this job starts. Their results are included as context.",
+		),
+	),
+	budgetUsd: opt(
+		described(
+			num({ min: 0.0001, max: 10000 }),
+			"Stop the job when its live cost reaches this many USD.",
+		),
+	),
+	maxSteps: opt(
+		described(int({ min: 1, max: 1000 }), "Stop the job when its tool/status steps reach this count."),
+	),
+	idleTimeoutMs: opt(
+		described(
+			int({ min: 100, max: 3600000 }),
+			"Stop a run that produces no progress for this many milliseconds.",
+		),
+	),
+	env: opt(
+		described(
+			map(str({ max: 8192 })),
+			"Extra environment variables for the job's CLI process. Never stored in the job record.",
+		),
+	),
+	worktree: opt(
+		described(
+			bool({ default: false }),
+			"Run this workspace write job in a fresh git worktree on a new branch. Changes are kept for review.",
+		),
+	),
+	branch: opt(described(str({ max: 80 }), "Branch name for worktree; implies worktree:true.")),
+	fallbacks: opt(
+		described(
+			arr(str({ max: 32 }), { max: 5 }),
+			"Backends tried sequentially if every primary backend fails.",
+		),
+	),
+	format: opt(
+		described(
+			oneOf("text", "json"),
+			"Ask for JSON output and validate it against resultSchema (default schema: any object).",
+		),
+	),
+	resultSchema: opt(
+		described(
+			map(unknown()),
+			"JSON Schema object the final result must validate against; implies format:json.",
+		),
+	),
 	refs: opt(arr(str({ max: 500 }), { max: 24 })),
 	write: opt(bool({ default: false })),
 	writeRoots: opt(
@@ -69,7 +136,7 @@ const Parameters = obj({
 	timeoutMs: opt(
 		described(
 			int({ min: 100, max: 3600000 }),
-			"Per-run execution deadline: Pi default 600000, maximum 3600000; native CLIs default 180000, maximum 300000. Independent of waitTimeoutMs.",
+			"Per-run execution deadline: default 600000, maximum 3600000. Independent of waitTimeoutMs.",
 		),
 	),
 	backends: opt(
@@ -96,11 +163,13 @@ export const JOBS_DESCRIPTION =
 export const JOBS_INSTRUCTIONS =
 	"One tool, `jobs`, with `action`:\n" +
 	"- `backends`: executor capabilities; does not prove a CLI is installed or logged in.\n" +
-	"- `start`: `task` (required) and optional `context`, `refs`, `write`, `writeRoots`, `mode`, `model`, `reasoning`, `backends` (default [pi]), `timeoutMs`, `waitTimeoutMs`. Returns immediately unless `waitTimeoutMs` is given. Writes require exactly one backend. Jobs run on This device in the conversation's working folder.\n" +
+	"- `start`: `task` (required) and optional `context`, `refs`, `write`, `writeRoots`, `mode`, `model`, `reasoning`, `backends` (default [pi]), `fallbacks`, `timeoutMs`, `idleTimeoutMs`, `budgetUsd`, `maxSteps`, `notify`, `tags`, `cwd`, `env`, `dependsOn`, `worktree`/`branch`, `format`/`resultSchema`, `waitTimeoutMs`. Returns immediately unless `waitTimeoutMs` is given. Writes require exactly one primary backend; `worktree:true` runs a write job in a fresh git worktree. Jobs run on This device.\n" +
 	"- `status`: with no `jobId`, lists jobs; with `jobId`, reads its report (unread results first).\n" +
 	"- `wait`: waits for `jobId` (`waitTimeoutMs`, default 20000) and reads its report. Aborting leaves the job running.\n" +
 	"- `log`: reads `jobId`'s action log (`since` byte offset, `maxBytes`, or `query` to search).\n" +
+	"- `diff`: lists the workspace changes and worktree a job observed.\n" +
 	"- `stop`: stops `jobId`.\n" +
+	"- `prune`: deletes stored files of settled, read jobs (all, or one with `jobId`).\n" +
 	"Verify returned claims and workspace changes before relying on them. Settled jobs with unread results also appear in a prompt section, and the Jobs pane in the session shows them live.";
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
@@ -133,10 +202,13 @@ export function jobsTools(
 			structuredOutputSchema: Output,
 			execute: async (params, api, context) => {
 				const location = await harness.value?.location(conversationKey(api.conversationId), context);
-				const cwd = location?.folder ?? api.env?.cwd;
-				if (!cwd) throw Error("jobs: this conversation has no working folder on This device.");
+				const baseCwd = location?.folder ?? api.env?.cwd;
+				if (!baseCwd) throw Error("jobs: this conversation has no working folder on This device.");
+				if (!folderExists(baseCwd))
+					throw Error(`jobs: working folder ${baseCwd} is not on This device; pi-jobs runs jobs on This device only.`);
+				const cwd = params.cwd === undefined ? baseCwd : resolve(baseCwd, params.cwd);
 				if (!folderExists(cwd))
-					throw Error(`jobs: working folder ${cwd} is not on This device; pi-jobs runs jobs on This device only.`);
+					throw Error(`jobs: working directory ${cwd} is not on This device.`);
 				const action = params.action ?? "start";
 				const answer = await chord(async (ctx) => {
 					const tools = await ctx.get(JobsTools, { session });
@@ -160,7 +232,18 @@ export function jobsTools(
 									...(params.writeRoots === undefined ? {} : { writeRoots: params.writeRoots }),
 									...(params.detach === undefined ? {} : { detach: params.detach }),
 									...(params.timeoutMs === undefined ? {} : { timeoutMs: params.timeoutMs }),
+									...(params.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: params.idleTimeoutMs }),
+									...(params.budgetUsd === undefined ? {} : { budgetUsd: params.budgetUsd }),
+									...(params.maxSteps === undefined ? {} : { maxSteps: params.maxSteps }),
 									...(params.backends === undefined ? {} : { backends: params.backends }),
+									...(params.fallbacks === undefined ? {} : { fallbacks: params.fallbacks }),
+									...(params.tags === undefined ? {} : { tags: params.tags }),
+									...(params.dependsOn === undefined ? {} : { dependsOn: params.dependsOn }),
+									...(params.env === undefined ? {} : { env: params.env }),
+									...(params.worktree === undefined ? {} : { worktree: params.worktree }),
+									...(params.branch === undefined ? {} : { branch: params.branch }),
+									...(params.format === undefined ? {} : { format: params.format }),
+									...(params.resultSchema === undefined ? {} : { resultSchema: params.resultSchema }),
 								},
 								ctx,
 							);
@@ -206,6 +289,17 @@ export function jobsTools(
 									jobId: params.jobId,
 									...(params.waitTimeoutMs === undefined ? {} : { timeoutMs: params.waitTimeoutMs }),
 									...(params.maxChars === undefined ? {} : { maxChars: params.maxChars }),
+								},
+								ctx,
+							);
+						case "diff":
+							if (!params.jobId) throw Error("diff requires jobId.");
+							return tools.diff({ session, jobId: params.jobId }, ctx);
+						case "prune":
+							return tools.prune(
+								{
+									session,
+									...(params.jobId === undefined ? {} : { jobId: params.jobId }),
 								},
 								ctx,
 							);

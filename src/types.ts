@@ -23,7 +23,7 @@ export type Outcome =
   | "cancelled"
   | "timed_out"
   | "interrupted";
-export type StopReason = "user" | "deadline" | "shutdown";
+export type StopReason = "user" | "deadline" | "shutdown" | "budget" | "idle";
 export type JobStatus =
   | "running"
   | "completed"
@@ -71,6 +71,8 @@ export interface RunResult {
     reportedEffort?: string | undefined;
   };
   profile?: AdapterProfile | undefined;
+  /** Parsed structured result when the job asked for JSON output. */
+  json?: unknown;
   transport?: { code: number | null; signal: string | null; error?: RunError | undefined };
 }
 export interface ResultRecord extends RunResult {
@@ -132,6 +134,8 @@ export interface RunSpecBase {
   model?: string;
   effort?: string;
   timeoutMs: number;
+  /** Extra environment variables for the job's child process (never persisted in the job record). */
+  env?: Record<string, string>;
 }
 /**
  * Access is one choice, not two fields that can disagree. A research run carries no
@@ -189,9 +193,21 @@ export interface BackendDefinition {
   policy: BackendPolicy;
   createAdapter: (env: NodeJS.ProcessEnv) => CliAdapter;
 }
+export type NotifyMode = "brief" | "full" | "none" | "on-failure";
+export type ResultFormat = "text" | "json";
+export interface WorktreeInfo {
+  /** The worktree directory the job ran in. */
+  path: string;
+  /** The branch created for the worktree. */
+  branch: string;
+  /** The repository root the worktree was cut from. */
+  root: string;
+}
 export interface JobRequest {
   mode?: "workspace" | "research" | undefined;
   backends?: Backend[] | undefined;
+  /** Ordered backends tried sequentially if every primary run fails. */
+  fallbacks?: Backend[] | undefined;
   cwd: string;
   task: string;
   name?: string | undefined;
@@ -203,7 +219,17 @@ export interface JobRequest {
   writeRoots?: string[] | undefined;
   transcriptPath?: string | undefined;
   timeoutMs?: number | undefined;
-  notify?: "brief" | "full" | "none" | undefined;
+  idleTimeoutMs?: number | undefined;
+  budgetUsd?: number | undefined;
+  maxSteps?: number | undefined;
+  notify?: NotifyMode | undefined;
+  tags?: string[] | undefined;
+  dependsOn?: string[] | undefined;
+  env?: Record<string, string> | undefined;
+  worktree?: boolean | undefined;
+  branch?: string | undefined;
+  format?: ResultFormat | undefined;
+  resultSchema?: Record<string, unknown> | undefined;
   detach?: boolean | undefined;
   notes?: string[] | undefined;
 }
@@ -266,6 +292,23 @@ export interface JobSnapshot {
   revision: number;
   writable: boolean;
   model: string;
+  /** Free-form labels for filtering and grouping. */
+  tags?: string[];
+  /** Job ids this job waited for before it started. */
+  dependsOn?: string[];
+  /** Cost limit in USD; the job stops when live usage reaches it. */
+  budgetUsd?: number;
+  /** Step limit; the job stops when its tool/status steps reach it. */
+  maxSteps?: number;
+  /** Idle timeout in milliseconds; a run with no progress stops after this long. */
+  idleTimeoutMs?: number;
+  /** Worktree the job ran in, when requested. */
+  worktree?: WorktreeInfo;
+  /** Fallback backends configured for the job. */
+  fallbacks?: Backend[];
+  /** Requested result format and schema. */
+  format?: ResultFormat;
+  resultSchema?: Record<string, unknown>;
   results: ResultRecord[];
   runs: Partial<Record<Backend, RunView>>;
   roots: RootChange[];

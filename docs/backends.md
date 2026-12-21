@@ -16,6 +16,15 @@ The config is loaded when the extension starts or reloads. It is read only from 
       "enabled": true,
       "timeouts": { "defaultMs": 600000, "maxMs": 3600000 }
     }
+  },
+  "defaults": {
+    "backends": ["pi"],
+    "notify": "on-failure",
+    "timeoutMs": 600000,
+    "idleTimeoutMs": 120000,
+    "budgetUsd": 5,
+    "maxSteps": 100,
+    "tags": ["review"]
   }
 }
 ```
@@ -23,6 +32,7 @@ The config is loaded when the extension starts or reloads. It is read only from 
 - `modules`: existing absolute paths to adapter modules. Relative paths, missing files, and invalid modules are reported as config warnings.
 - `disabled`: backend IDs to hide and reject. Built-ins and configured modules can be disabled.
 - `overrides`: per-backend `enabled` and timeout limits. `defaultMs` and `maxMs` must be integers from 100 through 3600000, with `maxMs >= defaultMs`. Built-in defaults are `600000`/`3600000` (10 minutes, maximum 1 hour) for every backend unless overridden.
+- `defaults`: session defaults applied when a `jobs start` request omits them: `backends`, `mode`, `notify` (`brief`, `full`, `none`, `on-failure`), `timeoutMs`, `idleTimeoutMs`, `budgetUsd`, `maxSteps`, and `tags`.
 - `jobs {"action":"backends"}` lists enabled backends and includes config warnings in its response. Invalid config never removes the built-in backends.
 
 ## Adapter modules

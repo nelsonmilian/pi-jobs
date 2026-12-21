@@ -61,6 +61,7 @@ export async function prepareNative(
       workspace && write ? (workspaceSpec.writeRoots ?? [runCwd]) : [];
     const childEnv: NodeJS.ProcessEnv = {
       ...env,
+      ...(spec.env ?? {}),
       PWD: runCwd,
       PI_JOBS_ACTIVE: "1",
     };

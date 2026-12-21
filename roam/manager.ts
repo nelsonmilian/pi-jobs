@@ -8,10 +8,10 @@ import { join } from "node:path";
 import type { Ctx, PiRoamPrincipal, SessionId, Writable } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { resolveBackends } from "../src/backends.ts";
-import { completionPointer, plain, report, summary } from "../src/presentation.ts";
+import { changesText, completionPointer, plain, report, summary } from "../src/presentation.ts";
 import { loadBackendRegistry, type BackendRegistry } from "../src/registry.ts";
 import { JobRuntime } from "../src/runtime.ts";
-import type { BackendPolicy, JobSnapshot } from "../src/types.ts";
+import type { Backend, BackendPolicy, JobSnapshot } from "../src/types.ts";
 import { JobFinished, type JobFinishedData } from "./contract.ts";
 import type { JobRow, JobsAnswer, JobsLogAnswer, JobsStartArgs } from "./own.ts";
 import { jobsPlugin } from "./plugin.ts";
@@ -174,7 +174,18 @@ export class JobsManager {
 			...(args.writeRoots === undefined ? {} : { writeRoots: args.writeRoots }),
 			...(args.detach === undefined ? {} : { detach: args.detach }),
 			...(args.timeoutMs === undefined ? {} : { timeoutMs: args.timeoutMs }),
+			...(args.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: args.idleTimeoutMs }),
+			...(args.budgetUsd === undefined ? {} : { budgetUsd: args.budgetUsd }),
+			...(args.maxSteps === undefined ? {} : { maxSteps: args.maxSteps }),
 			...(args.notify === undefined ? {} : { notify: args.notify }),
+			...(args.fallbacks === undefined ? {} : { fallbacks: args.fallbacks as Backend[] }),
+			...(args.tags === undefined ? {} : { tags: args.tags }),
+			...(args.dependsOn === undefined ? {} : { dependsOn: args.dependsOn }),
+			...(args.env === undefined ? {} : { env: args.env }),
+			...(args.worktree === undefined ? {} : { worktree: args.worktree }),
+			...(args.branch === undefined ? {} : { branch: args.branch }),
+			...(args.format === undefined ? {} : { format: args.format }),
+			...(args.resultSchema === undefined ? {} : { resultSchema: args.resultSchema }),
 		});
 		return {
 			text: `${summary(job)}\nPreparation runs in the background. Collect with nmilian__jobs__tools__jobs({"action":"wait","jobId":"${job.id}"}).\n${job.notes.join("\n")}`,
@@ -235,6 +246,20 @@ export class JobsManager {
 		const current = runtime.snapshot(args.jobId);
 		const job = runtime.stop(current.id);
 		return { text: summary(job), ...jobFields(job) };
+	}
+
+	async diff(args: { session: string; jobId: string }): Promise<JobsAnswer> {
+		const { runtime } = await this.session(args.session);
+		const job = runtime.snapshot(args.jobId);
+		return { text: `${summary(job)}\n${changesText(job)}`, ...jobFields(job) };
+	}
+
+	async prune(args: { session: string; jobId?: string }): Promise<JobsAnswer> {
+		const { runtime } = await this.session(args.session);
+		const removed = runtime.prune(args.jobId);
+		return {
+			text: removed.length ? `Pruned ${removed.length} job${removed.length === 1 ? "" : "s"}: ${removed.join(", ")}` : "No settled jobs to prune.",
+		};
 	}
 
 	async logForPage(args: {

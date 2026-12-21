@@ -16,6 +16,7 @@ import {
 	Server,
 	str,
 	union,
+	unknown,
 } from "@earendil-works/pi-roam/v1";
 import { jobsPlugin } from "./plugin.ts";
 
@@ -153,6 +154,14 @@ export const JobRow = obj({
 	costUsd: opt(num()),
 	unread: int(),
 	notes: arr(str()),
+	tags: opt(arr(str())),
+	dependsOn: opt(arr(str())),
+	budgetUsd: opt(num()),
+	maxSteps: opt(int()),
+	idleTimeoutMs: opt(int()),
+	worktree: opt(obj({ path: str(), branch: str(), root: str() })),
+	fallbacks: opt(arr(str())),
+	format: opt(oneOf("text", "json")),
 	logPath: str(),
 	reportPath: str(),
 });
@@ -176,6 +185,14 @@ export type JobRow = {
 	costUsd?: number;
 	unread: number;
 	notes: string[];
+	tags?: string[];
+	dependsOn?: string[];
+	budgetUsd?: number;
+	maxSteps?: number;
+	idleTimeoutMs?: number;
+	worktree?: { path: string; branch: string; root: string };
+	fallbacks?: string[];
+	format?: "text" | "json";
 	logPath: string;
 	reportPath: string;
 };
@@ -216,14 +233,25 @@ export const JobsStartArgs = obj({
 	context: opt(str()),
 	model: opt(Selection),
 	reasoning: opt(Selection),
-	notify: opt(oneOf("brief", "full", "none")),
+	notify: opt(oneOf("brief", "full", "none", "on-failure")),
 	mode: opt(oneOf("workspace", "research")),
 	refs: opt(arr(str())),
 	write: opt(bool()),
 	writeRoots: opt(arr(str())),
 	detach: opt(bool()),
 	timeoutMs: opt(int()),
+	idleTimeoutMs: opt(int()),
+	budgetUsd: opt(num()),
+	maxSteps: opt(int()),
 	backends: opt(arr(str())),
+	fallbacks: opt(arr(str())),
+	tags: opt(arr(str(), { max: 8 })),
+	dependsOn: opt(arr(str(), { max: 8 })),
+	env: opt(map(str())),
+	worktree: opt(bool()),
+	branch: opt(str()),
+	format: opt(oneOf("text", "json")),
+	resultSchema: opt(map(unknown())),
 });
 
 /** The args of `status` on the host and `JobsTools`. */
@@ -255,6 +283,10 @@ export const JobsWaitArgs = obj({
 /** The args of `stop` on the host and `JobsTools`. */
 export const JobsStopArgs = obj({ session: Session, jobId: str() });
 
+/** The args of `diff` and `prune` on the host and `JobsTools`. */
+export const JobsJobArgs = obj({ session: Session, jobId: str() });
+export const JobsPruneArgs = obj({ session: Session, jobId: opt(str()) });
+
 /** The args of the page's `log` read on `JobsBoard`. */
 export const BoardLogArgs = obj({
 	jobId: str(),
@@ -276,6 +308,8 @@ export const JobsHostObject = jobsPlugin.local("host", {
 		log: method(JobsLogArgs, JobsAnswer),
 		wait: method(JobsWaitArgs, JobsAnswer),
 		stop: method(JobsStopArgs, JobsAnswer),
+		diff: method(JobsJobArgs, JobsAnswer),
+		prune: method(JobsPruneArgs, JobsAnswer),
 		/** The raw log text for the page's log view. */
 		logForPage: method(obj({ session: Session, jobId: str(), since: opt(int()), maxBytes: opt(int()), query: opt(str()) }), JobsLogAnswer),
 	},
@@ -316,5 +350,7 @@ export const JobsTools = jobsPlugin.remote("worker", {
 		log: method(JobsLogArgs, JobsAnswer),
 		wait: method(JobsWaitArgs, JobsAnswer),
 		stop: method(JobsStopArgs, JobsAnswer),
+		diff: method(JobsJobArgs, JobsAnswer),
+		prune: method(JobsPruneArgs, JobsAnswer),
 	},
 });

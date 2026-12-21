@@ -313,7 +313,22 @@ export function JobHeader({ job, now, children }: { readonly job: JobRow; readon
 					{job.writable ? <EditSquareIcon size={14} /> : <LockIcon size={14} />}
 					<span>{job.writable ? t("writeJob") : t("readOnly")}</span>
 				</span>
+				{job.worktree ? (
+					<span className={styles.fact} data-fact="worktree" title={`${job.worktree.path} (branch ${job.worktree.branch})`}>
+						<CodeIcon size={14} />
+						<span>{job.worktree.branch}</span>
+					</span>
+				) : null}
 			</div>
+			{job.tags?.length ? (
+				<div className={styles.tags}>
+					{job.tags.map((tag) => (
+						<span className={styles.tag} data-job-tag={tag} key={tag}>
+							{tag}
+						</span>
+					))}
+				</div>
+			) : null}
 			<PhaseStepper job={job} />
 		</header>
 	);

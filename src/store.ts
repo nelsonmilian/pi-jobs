@@ -236,6 +236,28 @@ const looksLikeSnapshot = (record: Record<string, unknown>): boolean =>
   typeof record.logPath === "string" &&
   typeof record.reportPath === "string" &&
   isStringArray(record.notes) &&
+  (record.tags === undefined ||
+    (isStringArray(record.tags) && record.tags.length <= 8)) &&
+  (record.dependsOn === undefined || isStringArray(record.dependsOn)) &&
+  (record.budgetUsd === undefined ||
+    (typeof record.budgetUsd === "number" && Number.isFinite(record.budgetUsd))) &&
+  (record.maxSteps === undefined ||
+    (typeof record.maxSteps === "number" && Number.isInteger(record.maxSteps))) &&
+  (record.idleTimeoutMs === undefined ||
+    (typeof record.idleTimeoutMs === "number" &&
+      Number.isInteger(record.idleTimeoutMs))) &&
+  (record.worktree === undefined ||
+    (isRecord(record.worktree) &&
+      typeof record.worktree.path === "string" &&
+      typeof record.worktree.branch === "string" &&
+      typeof record.worktree.root === "string")) &&
+  (record.fallbacks === undefined ||
+    (Array.isArray(record.fallbacks) &&
+      record.fallbacks.every(isValidBackendId))) &&
+  (record.format === undefined ||
+    record.format === "text" ||
+    record.format === "json") &&
+  (record.resultSchema === undefined || isRecord(record.resultSchema)) &&
   isNotificationState(record.notification) &&
   isPersistence(record.persistence);
 
@@ -499,6 +521,18 @@ export class JobStore {
           return [];
         }
       });
+  }
+  /** Deletes a job's stored meta, log and report files. Returns whether any file was removed. */
+  remove(id: string): boolean {
+    const paths = this.paths(id);
+    let removed = false;
+    for (const path of [paths.metaPath, paths.reportPath, paths.logPath]) {
+      try {
+        rmSync(path, { force: true });
+        removed = true;
+      } catch {}
+    }
+    return removed;
   }
   log(job: JobSnapshot, since = 0, maxBytes = 8000) {
     let fd: number | undefined;

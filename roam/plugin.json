@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "nmilian.jobs",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"title": "Jobs",
 	"description": "Run bounded background jobs through Pi, Codex, Claude Code, Grok, or Antigravity from a Pi Roam session, with shared lifecycle, workspace leases, and reports.",
 	"icon": "bolt"

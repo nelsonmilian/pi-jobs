@@ -44,6 +44,8 @@ export default defineFacet((host) => {
 			log: (args) => manager.log(args),
 			wait: (args, ctx) => manager.wait(args, ctx),
 			stop: (args) => manager.stop(args),
+			diff: (args) => manager.diff(args),
+			prune: (args) => manager.prune(args),
 			logForPage: (args) => manager.logForPage(args),
 		};
 	});
@@ -72,6 +74,8 @@ export default defineFacet((host) => {
 				log: (args, ctx) => hostRef.log({ ...args, session }, ctx),
 				wait: (args, ctx) => hostRef.wait({ ...args, session }, ctx),
 				stop: (args, ctx) => hostRef.stop({ ...args, session }, ctx),
+				diff: (args, ctx) => hostRef.diff({ ...args, session }, ctx),
+				prune: (args, ctx) => hostRef.prune({ ...args, session }, ctx),
 			};
 		},
 		{ admit: toolsAdmit },

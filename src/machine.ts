@@ -13,7 +13,11 @@ type Event =
   | { type: "finalize"; outcome: Outcome }
   | { type: "settle"; reportId: string; now: number };
 export const stopOutcome = (reason: StopReason): Outcome =>
-  reason === "deadline" ? "timed_out" : "cancelled";
+  reason === "deadline" || reason === "idle"
+    ? "timed_out"
+    : reason === "budget"
+      ? "failed"
+      : "cancelled";
 export function transition(
   state: ExecutionState,
   event: Event,

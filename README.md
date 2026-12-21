@@ -15,10 +15,10 @@ The package declares Pi's host modules in `peerDependencies` and Pi supplies the
 ### From git
 
 ```sh
-pi install git:github.com/nelsonmilian/pi-jobs@v0.3.0
+pi install git:github.com/nelsonmilian/pi-jobs@v0.4.0
 ```
 
-Works once the repository is public. Pi clones the package into its own package directory. Install the tag, not the branch. A pinned git source stays pinned: package updates reconcile the checkout but do not move a configured ref. Pinning a ref that does not exist fails the install, with `Error: git checkout v0.3.0 failed with code 1`.
+Works once the repository is public. Pi clones the package into its own package directory. Install the tag, not the branch. A pinned git source stays pinned: package updates reconcile the checkout but do not move a configured ref. Pinning a ref that does not exist fails the install, with `Error: git checkout v0.4.0 failed with code 1`.
 
 ### For one session
 
@@ -31,7 +31,7 @@ Adds nothing to settings. Pi caches the source under `~/.pi/agent/tmp/extensions
 ### In one project
 
 ```sh
-pi install -l git:github.com/nelsonmilian/pi-jobs@v0.3.0
+pi install -l git:github.com/nelsonmilian/pi-jobs@v0.4.0
 ```
 
 `-l` (or `--local`) writes the entry to `.pi/settings.json`. Pi loads a project entry only after you grant project trust. Without the flag, the entry goes to `~/.pi/agent/settings.json`.
@@ -89,7 +89,7 @@ The manifest declares two resources: the extension at `./index.ts` and the skill
 ```json
 {
   "packages": [
-    { "source": "git:github.com/nelsonmilian/pi-jobs@v0.3.0", "skills": [] }
+    { "source": "git:github.com/nelsonmilian/pi-jobs@v0.4.0", "skills": [] }
   ]
 }
 ```
@@ -156,27 +156,39 @@ Collect the report using the returned ID:
 {"action":"wait","jobId":"<returned job ID>","waitTimeoutMs":20000}
 ```
 
-Other actions are `backends`, `status`, `log`, and `stop`. `backends` describes profiles; it does not discover account-specific model lists or prove login availability. `log` returns a byte window with `since` and `maxBytes`, or searches the per-job action log with `query`; matches include line numbers. Completion pointers include the job id, status, report path, and action-log path. The action log records progress items and the final result; full native CLI transcripts are not stored. Model output is a claim: inspect actual diffs and validation before integrating results.
+Other actions are `backends`, `status`, `log`, `diff`, `stop`, and `prune`. `backends` describes profiles; it does not discover account-specific model lists or prove login availability. `log` returns a byte window with `since` and `maxBytes`, or searches the per-job action log with `query`; matches include line numbers. Completion pointers include the job id, status, report path, and action-log path. The action log records progress items and the final result; full native CLI transcripts are not stored. Model output is a claim: inspect actual diffs and validation before integrating results.
 
 ## Options
 
 | Field | Behavior |
 | --- | --- |
 | `backends` | Defaults to `["pi"]`. Built-ins: `codex`, `claude`, `grok`, `antigravity`; configured backend IDs appear in `jobs {"action":"backends"}`. A job can select up to five backends. |
+| `fallbacks` | Backends tried sequentially if every primary run fails; write jobs may use fallbacks because only one runs at a time. A successful fallback completes the job and is noted. |
 | `name` | Optional short label used in the job id and notifications. |
 | `task`, `context` | A bounded task plus explicit background. Runs start with fresh context. |
-| `mode` | `workspace` reads the current project; `research` uses restricted native web tools in private scratch space. |
-| `write` | Default false. Enables edits and commands; requires exactly one backend. |
+| `cwd` | Working directory for the job, absolute or relative to the conversation folder. Defaults to the conversation folder; must exist on this device. |
+| `mode` | `workspace` reads the project; `research` uses restricted native web tools in private scratch space. |
+| `write` | Default false. Enables edits and commands; requires exactly one primary backend. |
+| `worktree`, `branch` | Run a workspace write job in a fresh git worktree on a new branch (`pi-jobs/<job id>` by default). Changes are kept for review with a note naming the worktree and branch; a run with no changes removes its worktree and branch. `branch` implies `worktree:true`. |
 | `refs` | Additional files/directories to inspect, without granting writes. |
 | `writeRoots` | Additional authorized roots; requires `write:true`. The native CLI matches these paths literally and does not resolve symlinks, so pass the canonical path: `/private/tmp/...` on macOS, not `/tmp/...`. A root that does not match the path the job writes to denies the write. Grok currently supports only its current workspace and rejects additional roots. |
 | `transcript` | Opt-in access to the parent session transcript file in workspace mode. |
 | `model`, `reasoning` | Strings or maps keyed by backend. Supported values depend on the CLI/model. |
 | `timeoutMs` | Per-run execution deadline in milliseconds. Default 600000 (10 min), max 3600000 (1 hour). |
+| `idleTimeoutMs` | Stop a run that produces no progress for this many milliseconds. Progress, usage and configuration events reset the idle clock. |
+| `budgetUsd` | Stop the job when its live cost reaches this many USD. Stops with `budget_exceeded`. |
+| `maxSteps` | Stop the job when its combined tool/status steps reach this count. Stops with `step_limit_exceeded`. |
+| `tags` | Up to eight labels (1–32 characters) for grouping and filtering in the Jobs pane. |
+| `dependsOn` | Up to eight job ids that must settle successfully before this job starts; their results are included as context. A failed dependency stops the dependent job with a note. |
+| `env` | Extra environment variables for the job's CLI process (at most 32, secret-like values redacted from logs). Never written to the job record. |
+| `format`, `resultSchema` | `format:"json"` asks for JSON output and validates it against `resultSchema` (a JSON Schema object, 8000 characters maximum). `resultSchema` implies `format:"json"`; a valid result carries its parsed `json` field, an invalid one fails with `invalid_json_result`. |
 | `waitTimeoutMs` | Caller wait budget. On `start`, optionally waits inline; separate `wait` defaults to 20000. |
-| `notify` | `brief` sends a completion pointer; `none` stays silent. `full` is a deprecated alias for brief. |
+| `notify` | `brief` sends a completion pointer; `on-failure` notifies only when the job does not complete successfully; `none` stays silent. `full` is a deprecated alias for brief. |
 | `query` | With `action:"log"`, searches the job action log for a case-insensitive substring and returns matching lines. |
 
-Mode defaults to workspace for Pi or workspace inputs; otherwise native-only jobs default to research. Research requires native backends and accepts task/context plus name, model, reasoning, timeout, and notify options; it rejects refs, transcript, and write options. Workspace jobs use the parent cwd; there is no per-job `cwd` field. Read-only jobs can fan out. Overlapping write jobs conflict rather than race.
+Mode defaults to workspace for Pi or workspace inputs; otherwise native-only jobs default to research. Research requires native backends and accepts task/context plus name, model, reasoning, timeout, idleTimeout, budget, maxSteps, tags, dependsOn, fallbacks, format/resultSchema, and notify options; it rejects refs, transcript, write, and worktree options. Read-only jobs can fan out. Overlapping write jobs conflict rather than race; `worktree:true` gives each writer its own checkout so they can run in parallel.
+
+`diff` lists a job's observed workspace changes and worktree. `prune` deletes stored files of settled, unread-free jobs this session owns (all, or one with `jobId`).
 
 Aborting a wait leaves execution running. Use `stop` to cancel. Jobs are session-owned and stop on exit, reload, or session replacement. `detach:true` is unsupported. A report settles after process cleanup, workspace observations, and a persistence attempt. Unknown cost is not zero.
 

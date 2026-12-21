@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { Type } from "typebox";
 import {
   defineTool,
@@ -12,6 +12,7 @@ import { JobRuntime } from "./runtime.ts";
 import { resolveBackends } from "./backends.ts";
 import { loadBackendRegistry } from "./registry.ts";
 import {
+  changesText,
   completionPointer,
   jobCardLines,
   plain,
@@ -34,10 +35,15 @@ const Common = {
   reasoning: Type.Optional(Selection),
   notify: Type.Optional(
     Type.Union(
-      [Type.Literal("brief"), Type.Literal("full"), Type.Literal("none")],
+      [
+        Type.Literal("brief"),
+        Type.Literal("full"),
+        Type.Literal("none"),
+        Type.Literal("on-failure"),
+      ],
       {
         description:
-          "brief sends a short completion pointer. full is a deprecated alias. none stays silent.",
+          "brief sends a short completion pointer. on-failure notifies only when the job does not complete successfully. full is a deprecated alias. none stays silent.",
       },
     ),
   ),
@@ -82,9 +88,89 @@ const createParameters = (backendIds: readonly string[]) => {
       Type.Literal("log"),
       Type.Literal("wait"),
       Type.Literal("stop"),
+      Type.Literal("diff"),
+      Type.Literal("prune"),
     ]),
   ),
   task: Type.Optional(Type.String({ minLength: 1, maxLength: 16000 })),
+  cwd: Type.Optional(
+    Type.String({
+      maxLength: 500,
+      description:
+        "Working directory for this job, absolute or relative to the conversation folder. Defaults to the conversation folder.",
+    }),
+  ),
+  tags: Type.Optional(
+    Type.Array(Type.String({ maxLength: 32 }), {
+      maxItems: 8,
+      description: "Free-form labels for grouping and filtering in the Jobs pane.",
+    }),
+  ),
+  dependsOn: Type.Optional(
+    Type.Array(Type.String({ maxLength: 80 }), {
+      maxItems: 8,
+      description:
+        "Job ids that must settle successfully before this job starts. Their results are included as context.",
+    }),
+  ),
+  budgetUsd: Type.Optional(
+    Type.Number({
+      minimum: 0.0001,
+      maximum: 10000,
+      description: "Stop the job when its live cost reaches this many USD.",
+    }),
+  ),
+  maxSteps: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: 1000,
+      description: "Stop the job when its tool/status steps reach this count.",
+    }),
+  ),
+  idleTimeoutMs: Type.Optional(
+    Type.Integer({
+      minimum: 100,
+      maximum: 3600000,
+      description: "Stop a run that produces no progress for this many milliseconds.",
+    }),
+  ),
+  env: Type.Optional(
+    Type.Record(Type.String(), Type.String({ maxLength: 8192 }), {
+      description:
+        "Extra environment variables for the job's CLI process. Never stored in the job record.",
+    }),
+  ),
+  worktree: Type.Optional(
+    Type.Boolean({
+      default: false,
+      description:
+        "Run this workspace write job in a fresh git worktree on a new branch. Changes are kept for review.",
+    }),
+  ),
+  branch: Type.Optional(
+    Type.String({
+      maxLength: 80,
+      description: "Branch name for worktree; implies worktree:true.",
+    }),
+  ),
+  fallbacks: Type.Optional(
+    Type.Array(Type.String({ maxLength: 32 }), {
+      maxItems: 5,
+      description: "Backends tried sequentially if every primary backend fails.",
+    }),
+  ),
+  format: Type.Optional(
+    Type.Union([Type.Literal("text"), Type.Literal("json")], {
+      description:
+        "Ask for JSON output and validate it against resultSchema (default schema: any object).",
+    }),
+  ),
+  resultSchema: Type.Optional(
+    Type.Record(Type.String(), Type.Unknown(), {
+      description:
+        "JSON Schema object the final result must validate against; implies format:json.",
+    }),
+  ),
   refs: Type.Optional(
     Type.Array(Type.String({ maxLength: 500 }), { maxItems: 24 }),
   ),
@@ -303,9 +389,9 @@ export default async function registerJobs(pi: ExtensionAPI) {
       label: "Jobs",
       executionMode: "parallel",
       description:
-        "Submit and manage bounded background jobs through Pi or native CLIs. start takes one task and optional context; backends defaults to [pi] and may fan out to several executors. Pi uses its configured provider authentication and models (provider/model). Native backends codex, claude, grok and antigravity use their own CLI authentication and native tools in research or workspace mode. Workspace jobs can read refs and edit with write:true. Writes require exactly one backend; read-only jobs can fan out. research mode is native web tools only. model/reasoning can be a string or a map keyed by backend. start returns immediately unless waitTimeoutMs is supplied. status, log, wait and stop work for every backend. Aborting a wait leaves execution running. All jobs belong to this session. Use action backends to inspect executor capabilities. Verify returned claims and workspace changes.",
+        "Submit and manage bounded background jobs through Pi or native CLIs. start takes one task and optional context; backends defaults to [pi] and may fan out to several executors. Pi uses its configured provider authentication and models (provider/model). Native backends codex, claude, grok and antigravity use their own CLI authentication and native tools in research or workspace mode. Workspace jobs can read refs and edit with write:true. Writes require exactly one primary backend; read-only jobs can fan out; fallbacks run sequentially if primaries fail. research mode is native web tools only. model/reasoning can be a string or a map keyed by backend. Limits: timeoutMs, idleTimeoutMs, budgetUsd, maxSteps. Optional tags, cwd, env, dependsOn, worktree/branch, format/resultSchema. start returns immediately unless waitTimeoutMs is supplied. status, log, wait, stop, diff and prune work for every backend. Aborting a wait leaves execution running. All jobs belong to this session. Use action backends to inspect executor capabilities. Verify returned claims and workspace changes.",
       promptSnippet:
-        "Run background jobs with Pi or native CLIs: start, status, log, wait, stop, backends.",
+        "Run background jobs with Pi or native CLIs: start, status, log, wait, stop, diff, prune, backends.",
       promptGuidelines: [
         "Before starting delegated work with jobs, read the bundled jobs skill listed in available skills for backend/model selection, workspace permissions, and result collection.",
       ],
@@ -343,7 +429,7 @@ export default async function registerJobs(pi: ExtensionAPI) {
         let jobId = params.jobId;
         if (action === "start") {
           const job = owner.submit({
-            cwd: ctx.cwd,
+            cwd: params.cwd ? resolve(ctx.cwd, params.cwd) : ctx.cwd,
             task: params.task ?? "",
             backends: selected,
             mode: params.mode,
@@ -359,7 +445,18 @@ export default async function registerJobs(pi: ExtensionAPI) {
               : undefined,
             detach: params.detach,
             timeoutMs: params.timeoutMs,
+            idleTimeoutMs: params.idleTimeoutMs,
+            budgetUsd: params.budgetUsd,
+            maxSteps: params.maxSteps,
             notify: params.notify,
+            fallbacks: params.fallbacks,
+            tags: params.tags,
+            dependsOn: params.dependsOn,
+            env: params.env,
+            worktree: params.worktree,
+            branch: params.branch,
+            format: params.format,
+            resultSchema: params.resultSchema,
           });
           jobId = job.id;
           if (params.waitTimeoutMs === undefined)
@@ -388,11 +485,25 @@ export default async function registerJobs(pi: ExtensionAPI) {
           owner.acknowledge(job.id, seen.returnedIds);
           return toolResult(seen.text, job);
         }
+        if (action === "prune") {
+          const removed = owner.prune(jobId);
+          return toolResult(
+            removed.length
+              ? `Pruned ${removed.length} job${removed.length === 1 ? "" : "s"}: ${removed.join(", ")}`
+              : "No settled jobs to prune.",
+          );
+        }
         if (!jobId) throw Error(`${action} requires jobId.`);
         const current = owner.snapshot(jobId);
         if (action === "stop") {
           const job = owner.stop(current.id);
           return toolResult(summary(job), job);
+        }
+        if (action === "diff") {
+          return toolResult(
+            `${summary(current)}\n${changesText(current)}`,
+            current,
+          );
         }
         if (action === "log") {
           if (params.query !== undefined) {

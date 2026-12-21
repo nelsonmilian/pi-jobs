@@ -111,7 +111,7 @@ export async function preparePi(
           : []),
       ],
       cwd: spec.cwd,
-      env: { ...env, PI_JOBS_ACTIVE: "1" },
+      env: { ...env, ...(spec.env ?? {}), PI_JOBS_ACTIVE: "1" },
     },
     input: spec.prompt,
     cleanup: async () => {},
