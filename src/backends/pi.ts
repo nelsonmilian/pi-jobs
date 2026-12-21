@@ -236,8 +236,10 @@ function createPiProtocol(spec: RunSpec): DriverProtocol {
         messageOrdinal++;
       if (record.type === "message_end" && message?.role === "assistant") {
         lastMessage = message;
-        if (isRecord(message.usage))
+        if (isRecord(message.usage)) {
           messageUsage.set(messageOrdinal, usage(message.usage));
+          ctx.emit({ type: "usage", totals: partialUsage() });
+        }
       }
       if (record.type === "tool_execution_start") {
         const tool =

@@ -7,12 +7,14 @@
 - Job settings: `budgetUsd` and `maxSteps` (stop when cost or steps reach a limit), `idleTimeoutMs` (stop a run with no progress), `notify:"on-failure"` (notify only when a job does not complete successfully), `tags`, `cwd`, `env` (passed to the CLI, never stored in the job record), `dependsOn` (wait for successful jobs and include their results as context), `worktree`/`branch` (run a write job in a fresh git worktree, keeping changes or cleaning up an unchanged tree), `fallbacks` (sequential backends tried if all primaries fail), and `format`/`resultSchema` (JSON result validation with a parsed `json` field).
 - Actions `diff` (workspace changes and worktree) and `prune` (delete stored files of settled, read jobs).
 - Session defaults under `defaults` in `<agentDir>/jobs-backends.json`.
-- Jobs UI: tags chips and worktree branch in the job header; job session tabs use one tab that follows the job last opened and jobs no longer auto-open tabs.
+- Jobs UI: tags chips and worktree branch in the job header; brand icons for backends and model providers; a horizontal job strip instead of an empty side list; job session tabs use one tab that follows the job last opened and jobs no longer auto-open tabs.
+- Refreshed the bundled `skills/jobs/SKILL.md` with the new settings, actions, limits, defaults and worktree workflow.
+- `maxSteps` counts every tool/status step across the job, including steps trimmed from the visible timeline; Pi reports interim usage per assistant turn so `budgetUsd` can stop it between turns; fallbacks are not started after a budget or step-limit stop.
 - Completion notifications arrive as a Jobs card in the transcript; live output shows streaming text, steps and usage.
 
 ### Validation
 
-- `npm run check`: 135 automated tests passed.
+- `npm run check`: 137 automated tests passed.
 
 ## 0.3.0 - 2026-12-15
 

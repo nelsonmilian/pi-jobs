@@ -98,6 +98,41 @@ test("maxSteps stops a job when its steps reach the limit", async (t) => {
   assert.equal(done.results[0].error.code, "step_limit_exceeded");
 });
 
+test("maxSteps counts every step even beyond the visible timeline cap", async (t) => {
+  const { JobRuntime } = await implementation("runtime");
+  const root = await fixture(t);
+  const runtime = new JobRuntime({
+    root,
+    sessionId: "test",
+    adapters: {
+      pi: {
+        run: async (_spec, context) => {
+          for (let index = 0; index < 46; index++) {
+            context.emit({
+              type: "progress",
+              category: "tool",
+              text: `read ${index}`,
+              step: { state: "done", tool: "read", target: `f${index}` },
+            });
+            if (context.signal.aborted) break;
+          }
+          if (!context.signal.aborted)
+            await new Promise((resolve) =>
+              context.signal.addEventListener("abort", resolve, { once: true }),
+            );
+          return { ...success("stopped"), outcome: "cancelled" };
+        },
+      },
+    },
+  });
+  t.after(() => runtime.shutdown());
+  const job = runtime.submit({ task: "many steps", cwd: root, maxSteps: 45, notify: "none" });
+  const done = await runtime.wait(job.id, 1000);
+  assert.equal(done.outcome, "failed");
+  assert.equal(done.results[0].error.code, "step_limit_exceeded");
+  assert.equal(done.runs.pi.steps.length, 40);
+});
+
 test("idleTimeoutMs stops a stalled run and progress resets the idle clock", async (t) => {
   const { JobRuntime } = await implementation("runtime");
   const root = await fixture(t);
@@ -399,6 +434,47 @@ test("fallbacks run only after primary failures and can complete the job", async
   const primaryDone = await runtime.wait(primary.id, 2000);
   assert.equal(primaryDone.outcome, "succeeded");
   assert.deepEqual(calls, ["pi"]);
+});
+
+test("a budget stop does not start fallback backends", async (t) => {
+  const { JobRuntime } = await implementation("runtime");
+  const root = await fixture(t);
+  const calls = [];
+  const runtime = new JobRuntime({
+    root,
+    sessionId: "test",
+    adapters: {
+      codex: {
+        run: async (_spec, context) => {
+          calls.push("codex");
+          context.emit({ type: "usage", totals: { costUsd: 1, completeness: "interim" } });
+          if (!context.signal.aborted)
+            await new Promise((resolve) =>
+              context.signal.addEventListener("abort", resolve, { once: true }),
+            );
+          return { ...success("stopped"), outcome: "cancelled" };
+        },
+      },
+      claude: {
+        run: async () => {
+          calls.push("claude");
+          return success("fallback");
+        },
+      },
+    },
+  });
+  t.after(() => runtime.shutdown());
+  const job = runtime.submit({
+    task: "budget",
+    cwd: root,
+    backends: ["codex"],
+    fallbacks: ["claude"],
+    budgetUsd: 0.5,
+    notify: "none",
+  });
+  const done = await runtime.wait(job.id, 1000);
+  assert.equal(done.outcome, "failed");
+  assert.deepEqual(calls, ["codex"]);
 });
 
 test("format json validates resultSchema and records parsed output", async (t) => {

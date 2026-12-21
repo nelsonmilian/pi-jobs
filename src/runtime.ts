@@ -77,6 +77,8 @@ interface OwnedJob {
   done: Promise<void>;
   notificationTimer?: ReturnType<typeof setTimeout> | undefined;
   progressTimer?: ReturnType<typeof setTimeout> | undefined;
+  /** Combined tool/status steps seen across runs, including steps trimmed from the visible timeline. */
+  stepCount: number;
 }
 const MAX_STEPS = 40;
 const MAX_LIVE_TEXT = 8000;
@@ -273,6 +275,7 @@ export class JobRuntime {
       preparation: new AbortController(),
       listeners: new Set(),
       done: Promise.resolve(),
+      stepCount: 0,
     };
     this.jobs.set(id, job);
     for (const backend of providers) {
@@ -641,7 +644,7 @@ export class JobRuntime {
       } else {
         view.progress = event.text.slice(0, 500);
         this.log(job, `[${run.backend}] ${view.progress}`);
-        this.recordStep(view, event);
+        if (this.recordStep(view, event)) job.stepCount++;
       }
     }
     if (event.type === "usage") {
@@ -687,11 +690,8 @@ export class JobRuntime {
     }
     const maxSteps = job.request.maxSteps;
     if (maxSteps !== undefined) {
-      let count = 0;
-      for (const view of Object.values(job.view.runs))
-        count += view?.steps?.length ?? 0;
       if (
-        count >= maxSteps &&
+        job.stepCount >= maxSteps &&
         !job.view.notes.some((line) => line.startsWith("Step limit "))
       ) {
         this.note(job, `Step limit of ${maxSteps} reached; stopping job.`);
@@ -708,13 +708,13 @@ export class JobRuntime {
   private recordStep(
     view: RunView,
     event: Extract<RunEvent, { type: "progress" }>,
-  ) {
+  ): boolean {
     const at = Date.now();
     const steps = (view.steps ??= []);
     if (event.category === "status") {
       steps.push({ at, category: "status", text: event.text.slice(0, 300) });
       this.trimSteps(steps);
-      return;
+      return true;
     }
     const info = event.step;
     const state = info?.state ?? "active";
@@ -739,7 +739,7 @@ export class JobRuntime {
         if (info?.durationMs !== undefined)
           existing.durationMs = Math.round(info.durationMs);
         this.trimSteps(steps);
-        return;
+        return false;
       }
     } else {
       // Backends that only report a tool starting leave its earlier step finished.
@@ -762,6 +762,7 @@ export class JobRuntime {
         : { durationMs: Math.round(info.durationMs) }),
     });
     this.trimSteps(steps);
+    return true;
   }
   private trimSteps(steps: RunStep[]) {
     if (steps.length > MAX_STEPS) steps.splice(0, steps.length - MAX_STEPS);
@@ -1243,20 +1244,14 @@ export class JobRuntime {
     const fallbacks = job.request.fallbacks;
     if (!fallbacks?.length) return;
     if (job.view.results.some((result) => result.outcome === "succeeded")) return;
-    if (
-      job.runs.some(
-        (run) => run.stopReason === "user" || run.stopReason === "shutdown",
-      )
-    )
-      return;
+    const stopped = (run: Run) =>
+      run.stopReason === "user" ||
+      run.stopReason === "shutdown" ||
+      run.stopReason === "budget";
+    if (job.runs.some(stopped)) return;
     for (const backend of fallbacks) {
       if (job.runs.some((run) => run.backend === backend)) continue;
-      if (
-        job.runs.some(
-          (run) => run.stopReason === "user" || run.stopReason === "shutdown",
-        )
-      )
-        return;
+      if (job.runs.some(stopped)) return;
       const policy = this.registry.get(backend)?.policy;
       const timeoutMs =
         job.request.timeoutMs ?? policy?.timeouts.defaultMs ?? 600000;

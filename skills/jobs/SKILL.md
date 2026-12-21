@@ -1,11 +1,11 @@
 ---
 name: jobs
-description: Run and manage bounded background tasks with the jobs extension through Pi, Codex, Claude Code, Grok, or Antigravity, or add a local CLI backend adapter. Use when delegating project review, implementation, or native web research, selecting job models and reasoning, collecting and stopping jobs, or integrating another CLI agent.
+description: Run and manage bounded background tasks with the jobs extension through Pi, Codex, Claude Code, Grok, or Antigravity, or add a local CLI backend adapter. Use when delegating project review, implementation, or native web research, selecting job models and reasoning, limiting, chaining, isolating, collecting and stopping jobs, or integrating another CLI agent.
 ---
 
 # Jobs
 
-Use the `jobs` tool for delegated work within the user's task and authorization. Each run starts with fresh context: give it a concrete task, relevant background, constraints, and a checkable completion condition. The parent conversation is not inherited.
+Use the `jobs` tool for delegated work within the user's task and authorization. Each run starts with fresh context: give it a concrete task, relevant background, constraints, and a checkable completion condition. The parent conversation is not inherited. Jobs are told not to delegate, commit, push, or switch branches, so integrating their changes is your step.
 
 ## Choose execution and access
 
@@ -22,14 +22,19 @@ Choose `mode` explicitly:
 | Work | Parameters |
 | --- | --- |
 | Project review | `mode:"workspace"`; read-only by default; optionally supply `refs`. |
-| Project editing | `mode:"workspace", write:true`; exactly one backend. |
+| Project editing | `mode:"workspace", write:true`; exactly one primary backend. |
 | Native web research | `mode:"research"`; native backends only; supply `task` and `context`. |
 
-Workspace jobs start in `cwd` (the parent session's current directory by default; `cwd` may be absolute or relative to it). Relative `refs` and `writeRoots` resolve from that directory. `refs` identifies files or directories to inspect, without granting writes. `writeRoots` adds intentional writable roots and requires `write:true`; roots normalize to their Git worktree root or canonical directory outside Git. The default writable root is the current workspace. `transcript:true` explicitly shares the parent transcript file when available.
+Paths and permissions for workspace jobs:
 
-Read-only jobs may fan out to several backends. Write jobs require one primary backend, and overlapping writers are rejected with `workspace_busy`; use `worktree:true` (optionally `branch`) to run a writer in a fresh git worktree on a new branch, keeping changes for review. `fallbacks` names backends tried sequentially if every primary run fails. Collect the active writer before starting another in that workspace. Do not delete a lease to force admission. Native jobs use each CLI's own sandbox and file/tool permission controls, whose scope varies; Pi write roots coordinate jobs but do not OS-sandbox its bash tool. Grok rejects additional `writeRoots`; its native workspace profile permits the current working directory. See [README.md](../../README.md) for the exact boundaries.
+- `cwd` sets the job's folder, absolute or relative to the conversation folder (the default). It must exist. With `write:true` it is also the default writable root, so point it only at folders the user's task covers.
+- `refs` names files or directories to inspect, without granting writes. Relative `refs` and `writeRoots` resolve from the job's `cwd`.
+- `writeRoots` adds intentional writable roots and requires `write:true`. Roots normalize to their Git worktree root, or to the canonical directory outside Git. Grok rejects additional `writeRoots`.
+- `transcript:true` explicitly shares the parent transcript file when available (Pi only).
 
-Research jobs receive task/context and restricted native web tools in private scratch space. They cannot take workspace refs, transcripts, or write permissions. Ask for source URLs and evidence when research needs verification; selecting a backend does not prove it searched.
+Read-only jobs may fan out to several backends. Overlapping writers are rejected with `workspace_busy`: collect the active writer first, chain the next one with `dependsOn`, or isolate it with `worktree:true`. Do not delete a lease to force admission. Native jobs use each CLI's own sandbox and file/tool permission controls, whose scope varies; Pi write roots coordinate jobs but do not OS-sandbox its bash tool. See [README.md](../../README.md) for the exact boundaries.
+
+Research jobs receive task/context and restricted native web tools in private scratch space. They cannot take workspace refs, transcripts, worktrees, or write permissions. Ask for source URLs and evidence when research needs verification; selecting a backend does not prove it searched.
 
 ## Select model and reasoning
 
@@ -61,7 +66,7 @@ For several backends, use maps keyed by **backend**:
 
 A Pi model can be `provider/model-id` or a configured virtual model. Native models use that CLI's IDs or aliases. Pi child jobs disable normal extension discovery; a virtual model or provider extension is available only when the user configures `PI_JOBS_PI_EXTENSIONS`. `reasoning` maps to Pi `--thinking`, Codex `model_reasoning_effort`, Claude/Antigravity `--effort`, and Grok `--reasoning-effort`. Supported levels depend on the model and CLI. There is no universal level list or automatic model discovery; input syntax is checked here and compatibility is checked by the backend. Do not silently substitute an explicitly requested model or effort after rejection.
 
-## Start, work, collect
+## Start
 
 ```json
 {
@@ -74,23 +79,122 @@ A Pi model can be `provider/model-id` or a configured virtual model. Native mode
 }
 ```
 
-`start` normally returns a job ID immediately. `name` optionally sets a short label used in the id and notifications; `tags` adds up to eight labels for grouping in the Jobs pane. By default a completion pointer is sent when the job settles; `notify:"on-failure"` notifies only when the job does not complete successfully, `notify:"none"` suppresses it, and `full` is a deprecated alias for brief. `env` passes extra environment variables to the CLI process (never stored in the job record). `dependsOn` waits for named jobs to settle successfully and includes their results as context. `format:"json"` with an optional `resultSchema` validates structured results. Continue independent work, then collect with:
+`start` returns a job ID immediately unless you pass `waitTimeoutMs` for an inline wait. Add options only when the work needs them:
+
+- **Label:** `name` is a short label used in the job ID and notifications. `tags` (up to eight) group related jobs in the Jobs pane.
+- **Notify:** `brief` (default) sends a completion pointer. `on-failure` sends one only when the job does not fully succeed, including partial results; use it for routine jobs you will collect anyway. `none` stays silent. `full` is a deprecated alias for `brief`.
+- **Chain:** `dependsOn` takes up to eight job IDs. The job waits for them to settle, then gets their result text as context (first 8000 characters each). Partial success counts; a failed, stopped, or missing dependency fails this job before it launches. Waiting does not use up `timeoutMs`.
+- **Isolate:** `worktree:true` runs a write job in a fresh git worktree on a new branch, so writers can work in parallel. `branch` names the branch and implies `worktree:true`. See below.
+- **Back up:** `fallbacks` lists backends tried one at a time only if every primary fails, including by timeout, but not after a budget or step-limit stop or after you stop the job. Write jobs may use them; a fallback writer starts from whatever the failed run left behind. A string `model` or `reasoning` also applies to fallbacks, so use a map keyed by the primary when the value is backend-specific.
+- **Structure:** `resultSchema` (a JSON Schema object) makes the backend return JSON and validates it; `format:"json"` alone accepts any object. A valid result carries a parsed `json` field; an invalid one fails with `invalid_json_result`. Validation covers types, enums, required and additional properties, items, and length/number bounds, not `pattern`, `anyOf`, or `$ref`.
+- **Environment:** `env` passes extra variables to the CLI process. They are never stored in the job record, but they are visible in your tool call, so do not pass secrets there; use the CLI's own authentication.
+
+An isolated writer with a backup:
+
+```json
+{
+  "action": "start",
+  "backends": ["codex"],
+  "fallbacks": ["claude"],
+  "mode": "workspace",
+  "write": true,
+  "branch": "jobs/cancel-fix",
+  "timeoutMs": 1800000,
+  "idleTimeoutMs": 300000,
+  "notify": "on-failure",
+  "tags": ["cancellation"],
+  "task": "Implement the agreed cancellation fix, run the relevant checks, and report changed files and results.",
+  "context": "Include the agreed behavior and relevant file locations here."
+}
+```
+
+A dependent review with a structured result:
+
+```json
+{
+  "action": "start",
+  "backends": ["claude"],
+  "mode": "workspace",
+  "cwd": "packages/api",
+  "dependsOn": ["<first job ID>"],
+  "resultSchema": {
+    "type": "object",
+    "required": ["verdict", "findings"],
+    "properties": {
+      "verdict": {"type": "string", "enum": ["pass", "fail"]},
+      "findings": {"type": "array", "items": {"type": "string"}}
+    }
+  },
+  "task": "Check the previous job's claims against the code. List each unsupported claim as a finding."
+}
+```
+
+Worktree jobs need a git repository and `write:true`. They start from the `HEAD` commit, so uncommitted edits and ignored files such as `node_modules` are absent. Changes stay uncommitted in the kept worktree, so merging the branch alone does not bring them over: get the path from `diff`, then review and integrate from there. To have another job review it, collect the writer first, then start the reviewer with `cwd` set to that path. A run with no changes (ignored files do not count) removes its worktree and branch.
+
+## Set limits
+
+All times are **milliseconds**.
+
+| Field | Stops when | Run result |
+| --- | --- | --- |
+| `timeoutMs` | A backend run reaches its deadline. Default 600000 (10 minutes), maximum 3600000 (1 hour). | `timed_out` |
+| `idleTimeoutMs` | A run reports no progress for this long. | `timed_out`, with a note |
+| `maxSteps` | The job's combined tool/status steps reach this count. | `step_limit_exceeded` |
+| `budgetUsd` | The job's reported cost reaches this amount. | `budget_exceeded` |
+
+- `waitTimeoutMs` is not a limit on the job. It only bounds the caller's wait; a wait timeout or aborted waiter leaves execution running.
+- Set `idleTimeoutMs` above the longest silent command you expect, such as a full test run.
+- Do not rely on `budgetUsd` as a hard cap. Pi reports cost as assistant turns finish, but native CLIs report it only when a run ends or not at all, so a single native run cannot be stopped midway by `budgetUsd`. Bound spending with `timeoutMs` and `maxSteps`.
+- A fallback is not started after a budget or step-limit stop.
+
+## Collect and manage
+
+Continue independent work, then collect:
 
 ```json
 {"action":"wait","jobId":"<returned job ID>","waitTimeoutMs":20000}
 ```
 
-All times are **milliseconds**. `timeoutMs` controls each backend's execution deadline: Every backend defaults to 600000 (10 minutes), maximum 3600000 (1 hour). `idleTimeoutMs` stops a run that produces no progress for that long. `budgetUsd` stops the job when live cost reaches the limit, and `maxSteps` stops it when tool/status steps reach the limit. `waitTimeoutMs` only limits the caller's wait; supplying it to `start` requests an inline wait. A wait timeout or aborted waiter does not stop execution. Use `jobs {"action":"stop","jobId":"<returned job ID>"}` to cancel, `jobs {"action":"diff","jobId":"..."}` for workspace changes, and `jobs {"action":"prune"}` to delete stored files of settled, read jobs.
+| Action | Use |
+| --- | --- |
+| `wait` | Wait for a job and read its report. |
+| `status` | Without `jobId`, list recent jobs; with it, read a snapshot or report now. |
+| `log` | Read the action log from byte offset `since` (continue from `next`), or search it with `query`, for example `jobs {"action":"log","jobId":"...","query":"timeout"}`. |
+| `diff` | After a job settles, list its changed and removed paths, plus its worktree path and branch. It shows paths and a diffstat, not hunks. |
+| `stop` | Cancel a job. |
+| `prune` | Delete the stored records, reports, and logs of this session's settled, read jobs: all, or one `jobId`. Kept worktrees stay on disk, so note their paths first, and do not prune a job another still depends on. |
 
-Use `status` without `jobId` to list recent jobs, or with `jobId` for a snapshot/report. Use `log` for diagnostic progress and live action updates. Log `since`/`next` values are byte offsets. With `query`, `log` searches the per-job action log case-insensitively and returns matching line numbers; use it when a report needs clarification. Example: `jobs {"action":"log","jobId":"...","query":"timeout"}`. The action log records progress items and the final result, not the full native CLI transcript. Progress is best-effort and backend-dependent; it may be sparse or absent depending on the backend. Completion pointers include the job id, status, report path, and action-log path. A `status` read counts as read the way `wait` does, so a job whose results were all shown stops waiting to notify. If a report is truncated, its receipt names the result ids that were dropped. Raise `maxChars` up to 60000 or call again: the next read shows unread results first. Only results returned whole count as read, so a dropped result still sends its own pointer. A `wait` can return an active snapshot or partial results: check `phase` and each backend outcome, then collect again when necessary. Do not resubmit merely because a wait timed out.
+- A `wait` can return an active snapshot or partial results: check `phase` and each backend outcome, then collect again when necessary. Do not resubmit merely because a wait timed out.
+- A `status` read counts as read the way `wait` does, so a job whose results were all shown stops waiting to notify.
+- If a report is truncated, its receipt names the result ids that were dropped. Raise `maxChars` up to 60000 or call again: the next read shows unread results first. Only results returned whole count as read, so a dropped result still sends its own pointer.
+- The action log records progress items and the final result, not the full native CLI transcript. Progress is best-effort and may be sparse or absent depending on the backend.
+- Completion pointers contain the job id, status, and report and log paths, not the results. Collect the report rather than treating the pointer as the result.
 
-Completed turns are claims, not proof of task completion. Inspect reported changes, actual diffs, and validation before integrating or repeating results. A backend may complete successfully while reporting it could not perform the task. One backend can fail while another succeeds. Unknown usage is not zero.
+Completed turns are claims, not proof of task completion. Inspect reported changes, actual diffs, and validation before integrating or repeating results. A backend may complete successfully while reporting it could not perform the task. One backend can fail while another succeeds. Schema-valid JSON is still only a claim. Unknown usage is not zero.
 
-`notify:"brief"` sends a short completion pointer; `none` stays silent. The pointer and rich cards contain paths, not report or log bodies. Call `wait`/`status` or `log` only when the details are needed. Collect the report rather than treating the pointer as the result. Jobs belong to their session and stop on exit, reload, or session replacement; `detach:true` is unsupported.
+Jobs belong to their session and stop on exit, reload, or session replacement; `detach:true` is unsupported.
 
 If a backend reports authentication, model compatibility, or an unsupported CLI version, report that cause and use the corresponding CLI's supported setup/version-validation path. Do not weaken permissions, bypass version checks, or retry repeatedly without a relevant change.
 
-The public tool is `jobs`; there is no full-screen jobs panel. Tool calls and completion notices render as rich conversation cards. `/jobs side` toggles a persistent read-only board on the right edge for the user; it takes no input, so use the tool to act on jobs. `/skill:jobs` explicitly loads these instructions.
+Tool calls and completion notices render as conversation cards. In Pi, `/jobs side` toggles a persistent read-only board on the right edge for the user, and `/skill:jobs` explicitly loads these instructions. Pi Roam shows jobs in a Jobs pane. Use the tool to act on jobs.
+
+## Session defaults
+
+The user can set defaults for omitted `start` fields under `defaults` in `~/.pi/agent/jobs-backends.json`: `backends`, `mode`, `notify`, `timeoutMs`, `idleTimeoutMs`, `budgetUsd`, `maxSteps`, and `tags`. Other fields have no configurable default.
+
+```json
+{
+  "schemaVersion": 1,
+  "defaults": {
+    "backends": ["pi"],
+    "notify": "on-failure",
+    "idleTimeoutMs": 300000,
+    "tags": ["review"]
+  }
+}
+```
+
+Explicit request fields override these defaults. Pass `backends` and `mode` yourself when they matter: a default list of several backends rejects a write job, and a default of `research` rejects `refs` and `write`. The file applies to every session and loads at startup or `/reload`; edit it only when the user asks. `jobs {"action":"backends"}` reports config warnings.
 
 ## Add a CLI backend
 
