@@ -5,12 +5,9 @@
 import { Markdown } from "@earendil-works/elanor-markdown/react";
 import { Text } from "@earendil-works/elanor-react";
 import {
-	AutoAwesomeIcon,
-	BoltIcon,
 	BuildIcon,
 	CheckIcon,
 	CodeIcon,
-	ComputerIcon,
 	DescriptionIcon,
 	EditIcon,
 	EditSquareIcon,
@@ -22,12 +19,9 @@ import {
 	HistoryIcon,
 	InfoIcon,
 	LockIcon,
-	MemoryIcon,
 	MoreHorizIcon,
-	NeurologyIcon,
 	PublicIcon,
 	SearchIcon,
-	SmartToyIcon,
 	StopCircleIcon,
 	TaskAltIcon,
 	TerminalIcon,
@@ -35,9 +29,12 @@ import {
 	WarningIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { BackendIcon, ModelIcon } from "./brand-icons.tsx";
 import styles from "./jobs-pane.module.css";
 import { messages } from "./messages.ts";
 import type { JobResultRow, JobRootRow, JobRow, JobRunRow, JobStepRow, JobUsageSampleRow } from "./own.ts";
+
+export { BackendIcon, ModelIcon } from "./brand-icons.tsx";
 
 /** A job's task first line, for lists and tabs. */
 export const firstLine = (text: string): string => text.split("\n")[0]?.trim() || text.trim().slice(0, 80) || "(no task)";
@@ -185,23 +182,6 @@ export function StatusIcon({ job, size = 14 }: { readonly job: JobRow; readonly 
 }
 
 /** A backend's glyph. */
-export function BackendIcon({ backend, size = 14 }: { readonly backend: string; readonly size?: number }) {
-	switch (backend) {
-		case "antigravity":
-			return <AutoAwesomeIcon size={size} />;
-		case "claude":
-			return <NeurologyIcon size={size} />;
-		case "codex":
-			return <CodeIcon size={size} />;
-		case "grok":
-			return <BoltIcon size={size} />;
-		case "pi":
-			return <SmartToyIcon size={size} />;
-		default:
-			return <ComputerIcon size={size} />;
-	}
-}
-
 /** A tool's glyph, by its name. */
 function ToolIcon({ tool, size = 12 }: { readonly tool: string; readonly size?: number }) {
 	const name = tool.toLowerCase();
@@ -296,7 +276,7 @@ export function JobHeader({ job, now, children }: { readonly job: JobRow; readon
 				</span>
 				{job.model !== "default" ? (
 					<span className={styles.fact} data-fact="model" title={job.model}>
-						<MemoryIcon size={14} />
+						<ModelIcon model={job.model} size={14} />
 						<span>{job.model}</span>
 					</span>
 				) : null}

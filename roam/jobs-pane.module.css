@@ -83,7 +83,8 @@
 	}
 }
 
-/* Layout: the pane's list above the shown job, beside it where there's room; a job's tab, its column centred. */
+/* Layout: a horizontal job strip above the shown job (only when there's more than one), so a single job gets the
+   whole pane and no column sits empty beside it; a job's tab, its column centred. */
 
 .pane {
 	container: jobs-pane / inline-size;
@@ -106,14 +107,27 @@
 .list {
 	display: flex;
 	flex: none;
-	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-xx-small);
+	flex-direction: row;
+	gap: var(--semantic-dimension-space-gap-small);
 	min-inline-size: 0;
-	max-block-size: 38%;
-	padding-block-end: var(--semantic-dimension-space-padding-medium);
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-small)
+		var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-medium);
 	border-block-end: var(--jobs-line);
-	overflow-y: auto;
+	overflow-x: auto;
+	overflow-y: hidden;
+	overflow-anchor: none;
 	overscroll-behavior: contain;
+	scrollbar-width: thin;
+}
+
+.list .row {
+	flex: 0 0 auto;
+	inline-size: clamp(11rem, 42cqi, 18rem);
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-medium);
+}
+
+.list .row[data-job-selected] {
+	box-shadow: inset 0 0 0 var(--semantic-dimension-border-width-default) var(--semantic-color-border-primary);
 }
 
 .detail,
@@ -148,22 +162,8 @@
 }
 
 @container jobs-pane (width >= 38rem) {
-	.work {
-		flex-direction: row;
-	}
-
-	.list {
-		inline-size: clamp(14rem, 32%, 20rem);
-		max-block-size: none;
-		padding-block-end: 0;
-		padding-inline-end: var(--semantic-dimension-space-padding-medium);
-		border-block-end: none;
-		border-inline-end: var(--jobs-line);
-	}
-
 	.detail {
-		padding-block-start: var(--semantic-dimension-space-padding-xx-small);
-		padding-inline-start: var(--semantic-dimension-space-padding-x-large);
+		padding-inline-start: var(--semantic-dimension-space-padding-large);
 	}
 }
 
@@ -204,6 +204,50 @@
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
 	text-align: center;
+}
+
+.empty {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: var(--semantic-dimension-space-gap-medium);
+	min-block-size: 0;
+	padding: var(--semantic-dimension-space-padding-x-large);
+	text-align: center;
+}
+
+.emptyIcon {
+	display: grid;
+	place-items: center;
+	inline-size: var(--semantic-dimension-size-large);
+	block-size: var(--semantic-dimension-size-large);
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-icon-secondary);
+}
+
+.emptyTitle {
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+.empty .none {
+	max-inline-size: var(--semantic-dimension-size-max-width-text);
+	padding: 0;
+}
+
+.emptyHint {
+	max-inline-size: 100%;
+	overflow-x: auto;
+	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-small);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-secondary);
+	font: var(--jobs-code);
+	white-space: nowrap;
 }
 
 .unread {

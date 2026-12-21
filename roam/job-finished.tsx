@@ -7,7 +7,6 @@ import {
 	ErrorIcon,
 	FolderIcon,
 	HistoryIcon,
-	MemoryIcon,
 	StopCircleIcon,
 	TaskAltIcon,
 	WarningIcon,
@@ -16,7 +15,8 @@ import {
 import { type EntryRendererProps, useSessionSide } from "@earendil-works/pi-roam/v1/web/transcript";
 import type { JobFinishedData, JobId } from "./contract.ts";
 import { JobSessionPane, JobsPane } from "./contract.web.ts";
-import { BackendIcon, formatSpan } from "./job-view.tsx";
+import { BackendIcon, ModelIcon } from "./brand-icons.tsx";
+import { formatSpan } from "./job-view.tsx";
 import styles from "./jobs-pane.module.css";
 import { messages } from "./messages.ts";
 
@@ -63,7 +63,7 @@ export function JobFinishedBody({ entry }: EntryRendererProps<JobFinishedData>) 
 					</span>
 					{job.model ? (
 						<span className={styles.finishedFact}>
-							<MemoryIcon size={13} />
+							<ModelIcon model={job.model} size={13} />
 							<span className={styles.mono}>{job.model}</span>
 						</span>
 					) : null}

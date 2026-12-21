@@ -602,6 +602,11 @@ export class JobRuntime {
     }
     job.listeners.clear();
     this.jobs.delete(job.view.id);
+    try {
+      if (!this.closed) this.options.onChange?.();
+    } catch {
+      /* UI failures cannot fail a job. */
+    }
   }
   private event(job: OwnedJob, run: Run, event: RunEvent) {
     if (run.state.phase === "settled") return;

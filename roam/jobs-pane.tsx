@@ -7,6 +7,7 @@ import { Button, Text } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import {
 	type Action,
+	BoltIcon,
 	ErrorLine,
 	NotAvailable,
 	type PlainAccess,
@@ -111,25 +112,32 @@ function Pane({
 	if (jobs.length === 0)
 		return (
 			<section className={styles.pane} data-jobs-pane="">
-				<Text className={styles.none} data-jobs-none="">
-					{t("noJobs")}
-				</Text>
+				<div className={styles.empty} data-jobs-none="">
+					<span className={styles.emptyIcon} aria-hidden>
+						<BoltIcon />
+					</span>
+					<Text className={styles.emptyTitle}>{t("noJobsTitle")}</Text>
+					<Text className={styles.none}>{t("noJobs")}</Text>
+					<code className={styles.emptyHint}>{t("noJobsHint")}</code>
+				</div>
 			</section>
 		);
 	return (
 		<section className={styles.pane} data-jobs-pane="">
 			<div className={styles.work}>
-				<nav aria-label={t("paneTitle")} className={styles.list} data-jobs-list="">
-					{jobs.map((job) => (
-						<JobListRow
-							job={job}
-							key={job.id}
-							now={now}
-							onSelect={() => route.go(job.id as JobId)}
-							selected={shown?.id === job.id}
-						/>
-					))}
-				</nav>
+				{jobs.length > 1 ? (
+					<nav aria-label={t("paneTitle")} className={styles.list} data-jobs-list="">
+						{jobs.map((job) => (
+							<JobListRow
+								job={job}
+								key={job.id}
+								now={now}
+								onSelect={() => route.go(job.id as JobId)}
+								selected={shown?.id === job.id}
+							/>
+						))}
+					</nav>
+				) : null}
 				{shown === undefined ? (
 					<Text className={styles.none}>{t("noSelection")}</Text>
 				) : (
