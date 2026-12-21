@@ -98,6 +98,16 @@ Omit a property to load everything the package declares, or set it to `[]` to lo
 
 Tests run against Pi 1.10.0 confirm that the plain entry advertises the `jobs` skill exactly once, and `skills: []` leaves the `jobs` tool loaded with no advertised skill.
 
+### On Pi Roam
+
+The repository also holds a Pi Roam plugin, `nmilian.jobs`, in `roam/` (`package.json` lists it under `chord.plugins`). Install the repository folder as a plugin source:
+
+```sh
+pi-roam plugin install /path/to/pi-jobs
+```
+
+Or use **Add plugin** on Pi Roam's Plugins page, or `pi__control__plugins__install({ "source": "/path/to/pi-jobs" })` from a session. The plugin gives Pi Roam sessions the `jobs` tool in the code-mode namespace `nmilian__jobs__tools` (behind the `Jobs` agent-tools switch in Settings), rooted at the same `~/.pi/agent` folder: it reads `jobs-backends.json` and writes records under `jobs/`. Jobs run on This device in the conversation's working folder, kept by the server's jobs host so they outlive a worker reload. The plugin's README (`roam/README.md`, also readable with the docs tool as `nmilian.jobs`) lists the actions and the UI: a Jobs pane in a session's area, a live tab per job that opens beside the conversation when a job starts, a composer chip with running and unread counts, tool cards in the transcript, and a prompt section for settled jobs with unread results. The Pi TUI sidebar (`/jobs side`) is Pi-only.
+
 ### Update and remove
 
 ```sh
