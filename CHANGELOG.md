@@ -1,20 +1,27 @@
 # Changelog
 
-## 0.4.0 - 2026-12-16
+## 0.4.0 - 2026-12-23
 
 ### Added
 
+- Persistent agents: a named native session of one CLI backend, bound to a workspace and a standing role, stored under `<agentDir>/jobs/agents/<name>.json`. Actions `agents` (list) and `agent` (define, update, reset, delete); `start` with `agent` runs a turn as an ordinary job of the session and resumes the agent's native session (`claude --resume`, `codex exec resume`, `agy --conversation`, `grok --resume`, `pi --session-id`), one turn at a time, so the specialist keeps its context while the conversation keeps only receipts.
 - Job settings: `budgetUsd` and `maxSteps` (stop when cost or steps reach a limit), `idleTimeoutMs` (stop a run with no progress), `notify:"on-failure"` (notify only when a job does not complete successfully), `tags`, `cwd`, `env` (passed to the CLI, never stored in the job record), `dependsOn` (wait for successful jobs and include their results as context), `worktree`/`branch` (run a write job in a fresh git worktree, keeping changes or cleaning up an unchanged tree), `fallbacks` (sequential backends tried if all primaries fail), and `format`/`resultSchema` (JSON result validation with a parsed `json` field).
 - Actions `diff` (workspace changes and worktree) and `prune` (delete stored files of settled, read jobs).
 - Session defaults under `defaults` in `<agentDir>/jobs-backends.json`.
-- Jobs UI: tags chips and worktree branch in the job header; brand icons for backends and model providers; a horizontal job strip instead of an empty side list; job session tabs use one tab that follows the job last opened and jobs no longer auto-open tabs.
+- Jobs UI: tags chips and worktree branch in the job header; brand icons for backends and model providers; a horizontal job strip instead of an empty side list; job session tabs use one tab that follows the job last opened and jobs no longer auto-open tabs; the running and unread counts moved from the composer chip to a Jobs group in the left sidebar.
 - Refreshed the bundled `skills/jobs/SKILL.md` with the new settings, actions, limits, defaults and worktree workflow.
 - `maxSteps` counts every tool/status step across the job, including steps trimmed from the visible timeline; Pi reports interim usage per assistant turn so `budgetUsd` can stop it between turns; fallbacks are not started after a budget or step-limit stop.
 - Completion notifications arrive as a Jobs card in the transcript; live output shows streaming text, steps and usage.
 
+### Fixed
+
+- Grok research and workspace jobs keep native X search (`x_keyword_search`, `x_semantic_search`, `x_user_search`, `x_thread_fetch`) alongside `web_search` and `web_fetch`. The wrapper now passes the `--disallowed-tools` denylist instead of the `--tools` allowlist, which cannot name the X tools and silently removed them; the research prompt hint names the real X tools.
+- Antigravity runs with `--no-server`, so a stopped job's turn cannot attach to a shared server and keep running.
+
 ### Validation
 
-- `npm run check`: 137 automated tests passed.
+- `npm run check`: 143 automated tests passed.
+- Live smoke checks: persistent agent turns with Pi and Claude Code resumed their sessions and kept context across turns; a Grok research job called both `x_keyword_search` and `web_search` through the wrapper.
 
 ## 0.3.0 - 2026-12-15
 
