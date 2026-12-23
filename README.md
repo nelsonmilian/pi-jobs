@@ -15,10 +15,10 @@ The package declares Pi's host modules in `peerDependencies` and Pi supplies the
 ### From git
 
 ```sh
-pi install git:github.com/nelsonmilian/pi-jobs@v0.4.0
+pi install git:github.com/nelsonmilian/pi-jobs@v0.4.1
 ```
 
-Works once the repository is public. Pi clones the package into its own package directory. Install the tag, not the branch. A pinned git source stays pinned: package updates reconcile the checkout but do not move a configured ref. Pinning a ref that does not exist fails the install, with `Error: git checkout v0.4.0 failed with code 1`.
+Works once the repository is public. Pi clones the package into its own package directory. Install the tag, not the branch. A pinned git source stays pinned: package updates reconcile the checkout but do not move a configured ref. Pinning a ref that does not exist fails the install, with `Error: git checkout v0.4.1 failed with code 1`.
 
 ### For one session
 
@@ -31,7 +31,7 @@ Adds nothing to settings. Pi caches the source under `~/.pi/agent/tmp/extensions
 ### In one project
 
 ```sh
-pi install -l git:github.com/nelsonmilian/pi-jobs@v0.4.0
+pi install -l git:github.com/nelsonmilian/pi-jobs@v0.4.1
 ```
 
 `-l` (or `--local`) writes the entry to `.pi/settings.json`. Pi loads a project entry only after you grant project trust. Without the flag, the entry goes to `~/.pi/agent/settings.json`.
@@ -89,7 +89,7 @@ The manifest declares two resources: the extension at `./index.ts` and the skill
 ```json
 {
   "packages": [
-    { "source": "git:github.com/nelsonmilian/pi-jobs@v0.4.0", "skills": [] }
+    { "source": "git:github.com/nelsonmilian/pi-jobs@v0.4.1", "skills": [] }
   ]
 }
 ```
@@ -106,7 +106,7 @@ The repository also holds a Pi Roam plugin, `nmilian.jobs`, in `roam/` (`package
 pi-roam plugin install /path/to/pi-jobs
 ```
 
-Or use **Add plugin** on Pi Roam's Plugins page, or `pi__control__plugins__install({ "source": "/path/to/pi-jobs" })` from a session. The plugin gives Pi Roam sessions the `jobs` tool in the code-mode namespace `nmilian__jobs__tools` (behind the `Jobs` agent-tools switch in Settings), rooted at the same `~/.pi/agent` folder: it reads `jobs-backends.json` and writes records under `jobs/`. Jobs run on This device in the conversation's working folder, kept by the server's jobs host so they outlive a worker reload. The plugin's README (`roam/README.md`, also readable with the docs tool as `nmilian.jobs`) lists the actions and the UI: a Jobs pane in a session's area, a live tab per job that opens beside the conversation when a job starts, a Jobs group in the left sidebar with running and unread counts, tool cards in the transcript, and a prompt section for settled jobs with unread results. The Pi TUI sidebar (`/jobs side`) is Pi-only.
+Or use **Add plugin** on Pi Roam's Plugins page, or `pi__control__plugins__install({ "source": "/path/to/pi-jobs" })` from a session. The plugin gives Pi Roam sessions the `jobs` tool in the code-mode namespace `nmilian__jobs__tools` (behind the `Jobs` agent-tools switch in Settings), rooted at Pi's agent folder (`~/.pi/agent`, or `PI_CODING_AGENT_DIR` when set): it reads `jobs-backends.json` and writes records under `jobs/`. Jobs run on This device in the conversation's working folder, kept by the server's jobs host so they outlive a worker reload. The plugin's README (`roam/README.md`, also readable with the docs tool as `nmilian.jobs`) lists the actions and the UI: a Jobs pane in a session's area, a live tab per job that opens beside the conversation when a job starts, a Jobs group in the left sidebar with running and unread counts, tool cards in the transcript, and a prompt section for settled jobs with unread results. The Pi TUI sidebar (`/jobs side`) is Pi-only.
 
 ### Update and remove
 

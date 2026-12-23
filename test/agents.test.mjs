@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { AgentStore, isValidAgentName, isValidSessionId } from "../src/agents.ts";
+import { agentDir } from "../roam/paths.ts";
 import { normalizeRequest } from "../src/backends.ts";
 import { prepareCLI } from "../src/adapters.ts";
 import { JobRuntime } from "../src/runtime.ts";
@@ -199,4 +200,13 @@ test("the runtime hands the resume id to the adapter and marks the job with its 
   assert.equal(seen.persistSession, true);
   assert.match(seen.prompt, /persistent agent/);
   assert.equal(settled.results[0].nativeId, "sess-2");
+});
+
+test("the agent directory follows PI_CODING_AGENT_DIR and defaults to ~/.pi/agent", () => {
+  assert.equal(agentDir({}), join(homedir(), ".pi", "agent"));
+  assert.equal(agentDir({ PI_CODING_AGENT_DIR: "/srv/pi-agent" }), "/srv/pi-agent");
+  assert.equal(agentDir({ PI_CODING_AGENT_DIR: "~" }), homedir());
+  assert.equal(agentDir({ PI_CODING_AGENT_DIR: "~/agent" }), join(homedir(), "agent"));
+  assert.equal(agentDir({ PI_CODING_AGENT_DIR: "relative/dir" }), resolve("relative/dir"));
+  assert.equal(agentDir(), process.env.PI_CODING_AGENT_DIR ? agentDir(process.env) : join(homedir(), ".pi", "agent"));
 });

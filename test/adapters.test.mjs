@@ -195,7 +195,7 @@ test("Antigravity reports tool steps, their outcome and text progress", async (t
           tool_name: "read_file",
           tool_info: {
             name: "read_file",
-            parameters: { Path: "/Users/x/Projects/pi-tps/web.tsx" },
+            parameters: { Path: "/Users/x/Projects/sample-app/web.tsx" },
           },
         },
       },
@@ -209,7 +209,7 @@ test("Antigravity reports tool steps, their outcome and text progress", async (t
           duration_seconds: 0.3,
           tool_info: {
             name: "read_file",
-            parameters: { Path: "/Users/x/Projects/pi-tps/web.tsx" },
+            parameters: { Path: "/Users/x/Projects/sample-app/web.tsx" },
             output: "233 lines, 9802 bytes",
           },
         },
@@ -249,7 +249,7 @@ test("Antigravity reports tool steps, their outcome and text progress", async (t
           tool_name: "run_command",
           tool_info: {
             name: "run_command",
-            parameters: { CommandLine: "ls /Users/x/Projects/pi-tps" },
+            parameters: { CommandLine: "ls /Users/x/Projects/sample-app" },
             error: {
               type: "TOOL_ERROR",
               message: "permission check failed\nDo not attempt to circumvent",
@@ -268,21 +268,21 @@ test("Antigravity reports tool steps, their outcome and text progress", async (t
       },
       {
         event: "result",
-        result: { status: "SUCCESS", response: "The name is nmilian.tps." },
+        result: { status: "SUCCESS", response: "The name is sample-app." },
       },
     ]),
   );
   assert.equal(result.outcome, "succeeded");
-  assert.equal(result.text, "The name is nmilian.tps.");
+  assert.equal(result.text, "The name is sample-app.");
   const tools = events.filter(
     (event) => event.type === "progress" && event.category === "tool",
   );
   assert.deepEqual(
     tools.map((event) => event.text),
     [
-      "read_file /Users/x/Projects/pi-tps/web.tsx",
-      "read_file /Users/x/Projects/pi-tps/web.tsx · 233 lines, 9802 bytes",
-      "run_command ls /Users/x/Projects/pi-tps · error: permission check failed",
+      "read_file /Users/x/Projects/sample-app/web.tsx",
+      "read_file /Users/x/Projects/sample-app/web.tsx · 233 lines, 9802 bytes",
+      "run_command ls /Users/x/Projects/sample-app · error: permission check failed",
     ],
   );
   assert.deepEqual(
@@ -291,19 +291,19 @@ test("Antigravity reports tool steps, their outcome and text progress", async (t
       {
         state: "active",
         tool: "read_file",
-        target: "/Users/x/Projects/pi-tps/web.tsx",
+        target: "/Users/x/Projects/sample-app/web.tsx",
       },
       {
         state: "done",
         tool: "read_file",
-        target: "/Users/x/Projects/pi-tps/web.tsx",
+        target: "/Users/x/Projects/sample-app/web.tsx",
         detail: "233 lines, 9802 bytes",
         durationMs: 300,
       },
       {
         state: "error",
         tool: "run_command",
-        target: "ls /Users/x/Projects/pi-tps",
+        target: "ls /Users/x/Projects/sample-app",
         detail: "error: permission check failed",
       },
     ],

@@ -3,8 +3,6 @@
 // working folder the worker's tool passes, so they survive a worker's idle stop or reload and are visible to every
 // page viewing the session.
 
-import { homedir } from "node:os";
-import { join } from "node:path";
 import type { Ctx, PiRoamPrincipal, SessionId, Writable } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { resolveBackends } from "../src/backends.ts";
@@ -16,11 +14,9 @@ import { JobRuntime } from "../src/runtime.ts";
 import type { Backend, BackendPolicy, JobSnapshot } from "../src/types.ts";
 import { JobFinished, type JobFinishedData } from "./contract.ts";
 import type { AgentRow, JobRow, JobsAgentArgs, JobsAnswer, JobsLogAnswer, JobsStartArgs } from "./own.ts";
+import { agentDir } from "./paths.ts";
 import { jobsPlugin } from "./plugin.ts";
 import { rowOf } from "./rows.ts";
-
-/** The Pi agent directory: where jobs-backends.json and jobs/ live (shared with the Pi CLI extension). */
-const AGENT_DIR = join(homedir(), ".pi", "agent");
 
 /** A backend's policy without its functions. */
 export type BackendDetail = Omit<BackendPolicy, "validateModel" | "writeGate">;
@@ -79,7 +75,9 @@ const finishedData = (job: JobSnapshot, line: string): JobFinishedData => {
 /** The jobs runtimes, one per session, and the rows they publish. */
 export class JobsManager {
 	private readonly sessions = new Map<string, { runtime: JobRuntime; registry: BackendRegistry }>();
-	private readonly agentStore = new AgentStore(AGENT_DIR);
+	private readonly agentStore: AgentStore;
+	/** The Pi agent directory: where jobs-backends.json and jobs/ live (shared with the Pi CLI extension). */
+	private readonly agentDir: string;
 	private registryPromise: Promise<BackendRegistry> | undefined;
 
 	private readonly rows: Writable<Record<string, JobRow[]>>;
@@ -94,11 +92,13 @@ export class JobsManager {
 		this.rows = rows;
 		this.agentRows = agentRows;
 		this.root = root;
+		this.agentDir = agentDir();
+		this.agentStore = new AgentStore(this.agentDir);
 		this.publishAgents();
 	}
 
 	private registry(): Promise<BackendRegistry> {
-		this.registryPromise ??= loadBackendRegistry(AGENT_DIR, process.env);
+		this.registryPromise ??= loadBackendRegistry(this.agentDir, process.env);
 		return this.registryPromise;
 	}
 
@@ -107,7 +107,7 @@ export class JobsManager {
 		if (existing) return existing;
 		const registry = await this.registry();
 		const runtime = new JobRuntime({
-			root: AGENT_DIR,
+			root: this.agentDir,
 			sessionId,
 			adapters: registry.createAdapters(process.env),
 			registry,

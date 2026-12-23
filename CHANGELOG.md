@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.1 - 2026-12-23
+
+### Fixed
+
+- The Pi Roam plugin resolves the Pi agent directory the way Pi does (`PI_CODING_AGENT_DIR` when set, with `~` expanded, else `~/.pi/agent`) instead of always `~/.pi/agent`.
+
+### Changed
+
+- Test fixtures use a neutral placeholder project name instead of a real one.
+
+### Validation
+
+- `npm run check`: 144 automated tests passed.
+
 ## 0.4.0 - 2026-12-23
 
 ### Added
