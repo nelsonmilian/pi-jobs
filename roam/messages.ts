@@ -1,4 +1,4 @@
-// The jobs plugin's texts people see: its tools kind's Settings, the Jobs pane, the header chip and the tool cards.
+// The jobs plugin's texts people see: its tools kind's Settings, the Jobs pane, the rail's Jobs group and the tool cards.
 
 import { jobsPlugin } from "./plugin.ts";
 
@@ -10,7 +10,7 @@ export const messages = jobsPlugin.messages({
 		toolsHidden: "Disabled here: agents here and below get no jobs tool.",
 		toolJobs: "Run background jobs",
 
-		// The Jobs pane, a job's session tab and the composer chip.
+		// The Jobs pane, a job's session tab and the rail's Jobs group.
 		paneTitle: "Jobs",
 		jobTabTitle: "Job",
 		openSession: "Open session",
@@ -43,6 +43,7 @@ export const messages = jobsPlugin.messages({
 		readOnly: "read-only",
 		jobHeader: (active: number, total: number) => (active > 0 ? `Jobs · ${active} running` : `Jobs · ${total}`),
 		jobHeaderTitle: "Open the Jobs pane",
+		railMore: (count: number) => (count === 1 ? "1 more job" : `${count} more jobs`),
 		elapsedSeconds: (seconds: number) => `${seconds}s`,
 		unreadBadge: (count: number) => `· ${count} unread`,
 		unreadCount: (count: number) => `${count} unread`,

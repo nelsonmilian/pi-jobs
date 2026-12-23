@@ -139,6 +139,7 @@ export type JobRootRow = { dir: string; changed: number; removed: number; comple
 export const JobRow = obj({
 	id: str(),
 	task: str(),
+	agent: opt(str()),
 	mode: oneOf("workspace", "research"),
 	backends: arr(str()),
 	phase: oneOf("preparing", "running", "stopping", "finalizing", "settled"),
@@ -170,6 +171,7 @@ export const JobRow = obj({
 export type JobRow = {
 	id: string;
 	task: string;
+	agent?: string;
 	mode: "workspace" | "research";
 	backends: string[];
 	phase: "preparing" | "running" | "stopping" | "finalizing" | "settled";
@@ -221,6 +223,44 @@ export const JobsLogAnswer = obj({ text: str(), next: int(), size: int() });
 /** What a job's log read answers (see `JobsLogAnswer`). */
 export type JobsLogAnswer = { text: string; next: number; size: number };
 
+/** One persistent agent, as the page and the agent's listing read it: its registry record and its live turn. */
+export const AgentRow = obj({
+	name: str(),
+	backend: str(),
+	workspace: str(),
+	role: opt(str()),
+	sessionId: opt(str()),
+	model: opt(str()),
+	reasoning: opt(str()),
+	write: bool(),
+	status: oneOf("idle", "running"),
+	activeJobId: opt(str()),
+	turns: int(),
+	lastUsedAt: opt(int()),
+	lastTurnStatus: opt(str()),
+	lastTurnAt: opt(int()),
+	unread: int(),
+});
+
+/** One persistent agent, as the page and the agent's listing read it (see `AgentRow`). */
+export type AgentRow = {
+	name: string;
+	backend: string;
+	workspace: string;
+	role?: string;
+	sessionId?: string;
+	model?: string;
+	reasoning?: string;
+	write: boolean;
+	status: "idle" | "running";
+	activeJobId?: string;
+	turns: number;
+	lastUsedAt?: number;
+	lastTurnStatus?: string;
+	lastTurnAt?: number;
+	unread: number;
+};
+
 /** A model or reasoning selection: one string, or one per backend. */
 const Selection = union([str(), map(str())]);
 
@@ -252,7 +292,78 @@ export const JobsStartArgs = obj({
 	branch: opt(str()),
 	format: opt(oneOf("text", "json")),
 	resultSchema: opt(map(unknown())),
+	agent: opt(str()),
 });
+
+/** A model or reasoning selection value. */
+type SelectionValue = string | Record<string, string>;
+
+/** The args of `start` (see `JobsStartArgs`). */
+export type JobsStartArgs = {
+	session: SessionId;
+	cwd: string;
+	task: string;
+	name?: string;
+	context?: string;
+	model?: SelectionValue;
+	reasoning?: SelectionValue;
+	notify?: "brief" | "full" | "none" | "on-failure";
+	mode?: "workspace" | "research";
+	refs?: string[];
+	write?: boolean;
+	writeRoots?: string[];
+	detach?: boolean;
+	timeoutMs?: number;
+	idleTimeoutMs?: number;
+	budgetUsd?: number;
+	maxSteps?: number;
+	backends?: string[];
+	fallbacks?: string[];
+	tags?: string[];
+	dependsOn?: string[];
+	env?: Record<string, string>;
+	worktree?: boolean;
+	branch?: string;
+	format?: "text" | "json";
+	resultSchema?: Record<string, unknown>;
+	agent?: string;
+};
+
+/** The args of the `agents` listing on the host and `JobsTools`. */
+export const JobsAgentsArgs = obj({ session: Session });
+
+/** The args of the `agents` listing (see `JobsAgentsArgs`). */
+export type JobsAgentsArgs = { session: SessionId };
+
+/** The args of defining, resetting or removing an agent on the host and `JobsTools`. */
+export const JobsAgentArgs = obj({
+	session: Session,
+	agent: str(),
+	backend: opt(str()),
+	cwd: opt(str()),
+	role: opt(str()),
+	model: opt(Selection),
+	reasoning: opt(Selection),
+	write: opt(bool()),
+	writeRoots: opt(arr(str())),
+	reset: opt(bool()),
+	delete: opt(bool()),
+});
+
+/** The args of defining, resetting or removing an agent (see `JobsAgentArgs`). */
+export type JobsAgentArgs = {
+	session: SessionId;
+	agent: string;
+	backend?: string;
+	cwd?: string;
+	role?: string;
+	model?: SelectionValue;
+	reasoning?: SelectionValue;
+	write?: boolean;
+	writeRoots?: string[];
+	reset?: boolean;
+	delete?: boolean;
+};
 
 /** The args of `status` on the host and `JobsTools`. */
 export const JobsStatusArgs = obj({
@@ -302,7 +413,11 @@ export const JobsHostObject = jobsPlugin.local("host", {
 	members: {
 		/** Each session's jobs, by session id, newest first. */
 		rows: map(arr(JobRow)),
+		/** The persistent agents, by name. */
+		agentRows: arr(AgentRow),
 		backends: method(obj({ session: Session }), JobsAnswer),
+		agents: method(JobsAgentsArgs, JobsAnswer),
+		agent: method(JobsAgentArgs, JobsAnswer),
 		start: method(JobsStartArgs, JobsAnswer),
 		status: method(JobsStatusArgs, JobsAnswer),
 		log: method(JobsLogArgs, JobsAnswer),
@@ -334,6 +449,19 @@ export const JobsBoard = jobsPlugin.remote("board", {
 });
 
 /**
+ * The persistent agents for the page: the registry's agents with their live turn state, admitted to people. This is
+ * the primitive a UI reads for an agents list; nothing here starts or stops a turn.
+ */
+export const JobsAgents = jobsPlugin.remote("agents", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { agents: arr(AgentRow) },
+	methods: {},
+});
+
+/**
  * A session's jobs for its own agents: the same rows and actions the `jobs` tool calls, admitted only to the session's
  * own worker.
  */
@@ -346,6 +474,8 @@ export const JobsTools = jobsPlugin.remote("worker", {
 	methods: {
 		backends: method(obj({}), JobsAnswer),
 		start: method(JobsStartArgs, JobsAnswer),
+		agents: method(JobsAgentsArgs, JobsAnswer),
+		agent: method(JobsAgentArgs, JobsAnswer),
 		status: method(JobsStatusArgs, JobsAnswer),
 		log: method(JobsLogArgs, JobsAnswer),
 		wait: method(JobsWaitArgs, JobsAnswer),

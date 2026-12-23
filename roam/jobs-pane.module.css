@@ -1,6 +1,6 @@
 /*
  * The jobs' styles: the Jobs pane (jobs-pane.tsx), a job's own tab (jobs-session.tsx), the pieces both draw a job with
- * (job-view.tsx) and the composer's chip (jobs-header.tsx). Elanor's tokens only.
+ * (job-view.tsx) and the rail's Jobs group (jobs-rail.tsx). Elanor's tokens only.
  *
  * One state, one colour: `.tone` takes the state's colour family once (`data-tone`), and the badge, track, bar, node or
  * card it's on draws with it. One surface: `.card`. Three sizes of text: the task's title, body text, and captions.
@@ -317,8 +317,7 @@
 	}
 }
 
-.textButton:focus-visible,
-.chip:focus-visible {
+.textButton:focus-visible {
 	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
 }
 
@@ -1295,27 +1294,94 @@
 
 /* The composer's chip, outside the pane and its variables. */
 
-.chip {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--semantic-dimension-space-gap-x-small);
-	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-medium);
-	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
-	border-radius: var(--semantic-dimension-radius-full);
-	background: transparent;
-	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-ui-secondary);
-	cursor: pointer;
-	transition: background var(--semantic-transition-feedback);
+/* The rail's Jobs group (jobs-rail.tsx): its heading (a link to the Jobs pane) and its job rows. Elanor's
+ * `SideNavigation` gives the rows their frame and hover; these add the heading link, the row's line and its mark. */
+.railGroup {
+	padding-block-end: var(--semantic-dimension-space-padding-x-large);
 }
 
-.chip:hover {
+.railLabel {
+	/* The heading is a link: let its unread count show rather than cutting the label at the rail's width. */
+	overflow: visible;
+	text-overflow: clip;
+}
+
+.railHeading {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	border-radius: var(--semantic-dimension-radius-small);
+	color: inherit;
+	font: inherit;
+	text-decoration: none;
+}
+
+.railHeading:hover {
 	background: var(--semantic-color-background-fill-ghost-neutral-hover);
 }
 
-.chip svg {
+.railHeading:focus-visible,
+.railLink:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+.railHeading svg {
+	flex: none;
 	inline-size: var(--semantic-dimension-size-icon-small);
 	block-size: var(--semantic-dimension-size-icon-small);
+	color: var(--semantic-color-icon-secondary);
+}
+
+.railHeadingText {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.railLink {
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.railLink[data-tone="positive"] svg {
+	color: var(--semantic-color-icon-positive);
+}
+
+.railLink[data-tone="negative"] svg {
+	color: var(--semantic-color-icon-negative);
+}
+
+.railLink[data-tone="warning"] svg {
+	color: var(--semantic-color-icon-warning);
+}
+
+.railLine {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+}
+
+.railName {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.railLink[data-job-unread] .railName {
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+.railBadge {
+	flex: none;
+	margin-inline-start: auto;
+	padding-inline: var(--semantic-dimension-space-padding-x-small);
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-background-fill-secondary-information);
+	color: var(--semantic-color-text-on-secondary-fill-information);
+	font: var(--semantic-typography-ui-tertiary);
+	font-variant-numeric: tabular-nums;
 }
 
 /* Less motion: only the spinner still turns, slowly, as it alone says something works. The rules it stills name their

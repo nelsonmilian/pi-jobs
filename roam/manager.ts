@@ -8,12 +8,14 @@ import { join } from "node:path";
 import type { Ctx, PiRoamPrincipal, SessionId, Writable } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { resolveBackends } from "../src/backends.ts";
+import { AgentStore, isValidAgentName, isValidSessionId } from "../src/agents.ts";
+import { birthIdentity } from "../src/process.ts";
 import { changesText, completionPointer, plain, report, summary } from "../src/presentation.ts";
 import { loadBackendRegistry, type BackendRegistry } from "../src/registry.ts";
 import { JobRuntime } from "../src/runtime.ts";
 import type { Backend, BackendPolicy, JobSnapshot } from "../src/types.ts";
 import { JobFinished, type JobFinishedData } from "./contract.ts";
-import type { JobRow, JobsAnswer, JobsLogAnswer, JobsStartArgs } from "./own.ts";
+import type { AgentRow, JobRow, JobsAgentArgs, JobsAnswer, JobsLogAnswer, JobsStartArgs } from "./own.ts";
 import { jobsPlugin } from "./plugin.ts";
 import { rowOf } from "./rows.ts";
 
@@ -77,12 +79,23 @@ const finishedData = (job: JobSnapshot, line: string): JobFinishedData => {
 /** The jobs runtimes, one per session, and the rows they publish. */
 export class JobsManager {
 	private readonly sessions = new Map<string, { runtime: JobRuntime; registry: BackendRegistry }>();
+	private readonly agentStore = new AgentStore(AGENT_DIR);
 	private registryPromise: Promise<BackendRegistry> | undefined;
 
+	private readonly rows: Writable<Record<string, JobRow[]>>;
+	private readonly agentRows: Writable<AgentRow[]>;
+	private readonly root: JobsRoot;
+
 	constructor(
-		private readonly rows: Writable<Record<string, JobRow[]>>,
-		private readonly root: JobsRoot,
-	) {}
+		rows: Writable<Record<string, JobRow[]>>,
+		agentRows: Writable<AgentRow[]>,
+		root: JobsRoot,
+	) {
+		this.rows = rows;
+		this.agentRows = agentRows;
+		this.root = root;
+		this.publishAgents();
+	}
 
 	private registry(): Promise<BackendRegistry> {
 		this.registryPromise ??= loadBackendRegistry(AGENT_DIR, process.env);
@@ -98,7 +111,10 @@ export class JobsManager {
 			sessionId,
 			adapters: registry.createAdapters(process.env),
 			registry,
-			onChange: () => this.publish(sessionId),
+			onChange: () => {
+				this.publish(sessionId);
+				this.settleTurns(sessionId);
+			},
 			notify: (job) => this.notify(sessionId, job),
 		});
 		const made = { runtime, registry };
@@ -135,6 +151,194 @@ export class JobsManager {
 			.slice(0, 50)
 			.map(rowOf);
 		this.rows.set({ ...this.rows.value, [sessionId]: jobs });
+		this.publishAgents();
+	}
+
+	/** Publishes the agents (registry record + live turn state from every session's rows) for the page. */
+	private publishAgents(): void {
+		const jobs = Object.values(this.rows.value).flat();
+		const rows: AgentRow[] = this.agentStore.list().map((record) => {
+			const mine = jobs.filter((job) => job.agent === record.name);
+			const active = mine.find((job) => job.phase !== "settled");
+			const unread = mine.reduce((sum, job) => sum + job.unread, 0);
+			return {
+				name: record.name,
+				backend: record.backend,
+				workspace: record.workspace,
+				...(record.role === undefined ? {} : { role: record.role }),
+				...(record.sessionId === undefined ? {} : { sessionId: record.sessionId }),
+				...(record.model === undefined ? {} : { model: record.model }),
+				...(record.reasoning === undefined ? {} : { reasoning: record.reasoning }),
+				write: record.write === true,
+				status: active === undefined ? "idle" : "running",
+				...(active === undefined ? {} : { activeJobId: active.id }),
+				turns: record.turns,
+				...(record.lastUsed === undefined ? {} : { lastUsedAt: record.lastUsed }),
+				...(record.lastTurn === undefined ? {} : { lastTurnStatus: record.lastTurn.status, lastTurnAt: record.lastTurn.at }),
+				unread,
+			};
+		});
+		this.agentRows.set(rows);
+	}
+
+	/** Settles the agent record of any of `sessionId`'s jobs that was a turn and has now settled. */
+	private settleTurns(sessionId: string): void {
+		const runtime = this.sessions.get(sessionId)?.runtime;
+		if (!runtime) return;
+		let changed = false;
+		for (const row of this.rows.value[sessionId] ?? []) {
+			if (row.phase !== "settled" || row.agent === undefined) continue;
+			const record = this.agentStore.get(row.agent);
+			if (!record || record.activeTurn?.jobId !== row.id) continue;
+			let snapshot: JobSnapshot;
+			try {
+				snapshot = runtime.snapshot(row.id);
+			} catch {
+				continue;
+			}
+			const nativeId = [...snapshot.results]
+				.reverse()
+				.map((result) => result.nativeId)
+				.find((value): value is string => isValidSessionId(value));
+			this.agentStore.endTurn(row.agent, {
+				jobId: row.id,
+				status: snapshot.status,
+				...(nativeId === undefined ? {} : { sessionId: nativeId }),
+				at: snapshot.finishedAt ?? Date.now(),
+			});
+			changed = true;
+		}
+		if (changed) this.publishAgents();
+	}
+
+	/** The agents as the tool lists them: name, backend, workspace, state, turns and session. */
+	async agents(_args: { session: string }): Promise<JobsAnswer> {
+		this.publishAgents();
+		const rows = this.agentRows.value;
+		if (!rows.length)
+			return {
+				text: 'No agents. Define one with jobs {"action":"agent","agent":"<name>","backend":"claude","cwd":"<folder>","role":"…"}.',
+			};
+		return {
+			text: rows
+				.map((row) => {
+					const facts = [
+						row.backend,
+						row.workspace,
+						row.status === "running" ? `running ${row.activeJobId ?? ""}`.trim() : "idle",
+						`turns ${row.turns}`,
+						...(row.sessionId === undefined ? [] : [`session ${row.sessionId}`]),
+						...(row.write ? ["can edit"] : ["read-only"]),
+						...(row.unread > 0 ? [`${row.unread} unread`] : []),
+					];
+					return `${row.name}: ${facts.join(" · ")}${row.role ? ` — ${plain(row.role).slice(0, 160)}` : ""}`;
+				})
+				.join("\n"),
+		};
+	}
+
+	/** Defines, updates, resets or removes a persistent agent. */
+	async agent(args: JobsAgentArgs): Promise<JobsAnswer> {
+		const name = args.agent;
+		if (!isValidAgentName(name)) throw Error("Invalid agent name: use lowercase letters, digits and dashes, up to 32.");
+		const existing = this.agentStore.get(name);
+		if (args.delete) {
+			const removed = this.agentStore.remove(name);
+			this.publishAgents();
+			return { text: removed ? `Removed agent ${name}.` : `No agent ${name}.` };
+		}
+		if (existing === undefined && args.reset)
+			throw Error(`Unknown agent ${name}.`);
+		if (existing !== undefined && this.agentStore.busy(existing))
+			throw Error(`agent_busy: agent ${name} is running job ${existing.activeTurn?.jobId}. Wait for it or stop it first.`);
+		const { registry } = await this.session(args.session);
+		const backend = args.backend ?? existing?.backend;
+		if (backend === undefined) throw Error(`Agent ${name} needs a backend (for example "claude").`);
+		if (!registry.get(backend)) throw Error(`Unknown backend ${backend}.`);
+		const workspace = args.cwd ?? existing?.workspace;
+		if (workspace === undefined) throw Error(`Agent ${name} needs a workspace folder.`);
+		const write = args.write ?? existing?.write ?? false;
+		const writeRoots = args.writeRoots ?? existing?.writeRoots;
+		if (writeRoots?.length && !write) throw Error("writeRoots requires write:true.");
+		const model = typeof args.model === "string" ? args.model : existing?.model;
+		const reasoning = typeof args.reasoning === "string" ? args.reasoning : existing?.reasoning;
+		const now = Date.now();
+		const record = {
+			schemaVersion: 1 as const,
+			name,
+			backend,
+			workspace,
+			...(args.reset ? {} : existing?.sessionId === undefined ? {} : { sessionId: existing.sessionId }),
+			...(args.role === undefined ? existing?.role === undefined ? {} : { role: existing.role } : { role: args.role }),
+			...(model === undefined ? {} : { model }),
+			...(reasoning === undefined ? {} : { reasoning }),
+			...(existing?.mode === undefined ? {} : { mode: existing.mode }),
+			...(write ? { write: true } : {}),
+			...(write && writeRoots?.length ? { writeRoots: [...writeRoots] } : {}),
+			created: existing?.created ?? now,
+			updated: now,
+			...(existing?.lastUsed === undefined ? {} : { lastUsed: existing.lastUsed }),
+			turns: existing?.turns ?? 0,
+			...(existing?.lastTurn === undefined ? {} : { lastTurn: existing.lastTurn }),
+		};
+		this.agentStore.save(record);
+		this.publishAgents();
+		return {
+			text: `Agent ${name}: ${record.backend} in ${record.workspace}${write ? " (can edit)" : " (read-only)"}${record.sessionId ? ` · session ${record.sessionId}` : " · new session on first turn"}${args.reset ? " · session reset" : ""}`,
+		};
+	}
+
+	/** A turn on a persistent agent: resumes its session (or starts its first) as an ordinary job of this session. */
+	private async startTurn(args: JobsStartArgs): Promise<JobsAnswer> {
+		const name = args.agent!;
+		const record = this.agentStore.get(name);
+		if (!record)
+			throw Error(`Unknown agent ${name}. Define it with jobs {"action":"agent","agent":"${name}","backend":"claude","cwd":"<folder>","role":"…"}.`);
+		if (this.agentStore.busy(record))
+			throw Error(`agent_busy: agent ${name} is running job ${record.activeTurn?.jobId}. Wait for it or stop it first.`);
+		const { runtime } = await this.session(args.session);
+		const context =
+			record.role === undefined
+				? args.context
+				: args.context === undefined
+					? record.role
+					: `${record.role}\n\n${args.context}`;
+		const job = runtime.submit({
+			cwd: record.workspace,
+			task: args.task,
+			backends: [record.backend],
+			mode: record.mode ?? "workspace",
+			...(args.name === undefined ? {} : { name: args.name }),
+			...(context === undefined ? {} : { context }),
+			...(record.write ? { write: true } : {}),
+			...(record.write && record.writeRoots?.length ? { writeRoots: record.writeRoots } : {}),
+			...(record.model === undefined ? {} : { model: record.model }),
+			...(record.reasoning === undefined ? {} : { reasoning: record.reasoning }),
+			...(record.sessionId === undefined ? {} : { resume: record.sessionId }),
+			persistSession: true,
+			agent: record.name,
+			...(args.timeoutMs === undefined ? {} : { timeoutMs: args.timeoutMs }),
+			...(args.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: args.idleTimeoutMs }),
+			...(args.budgetUsd === undefined ? {} : { budgetUsd: args.budgetUsd }),
+			...(args.maxSteps === undefined ? {} : { maxSteps: args.maxSteps }),
+			...(args.notify === undefined ? {} : { notify: args.notify }),
+			...(args.tags === undefined ? {} : { tags: args.tags }),
+			...(args.dependsOn === undefined ? {} : { dependsOn: args.dependsOn }),
+			...(args.env === undefined ? {} : { env: args.env }),
+			...(args.format === undefined ? {} : { format: args.format }),
+			...(args.resultSchema === undefined ? {} : { resultSchema: args.resultSchema }),
+		});
+		this.agentStore.beginTurn(record.name, {
+			jobId: job.id,
+			pid: process.pid,
+			ownerBirth: birthIdentity(process.pid),
+			startedAt: job.startedAt,
+		});
+		this.publish(args.session);
+		return {
+			text: `${summary(job)}\nTurn sent to agent ${record.name}${record.sessionId ? " (resumed)" : " (new session)"}. Collect with nmilian__jobs__tools__jobs({"action":"wait","jobId":"${job.id}"}).\n${job.notes.join("\n")}`,
+			...jobFields(job),
+		};
 	}
 
 	async backends(sessionId: string): Promise<JobsAnswer> {
@@ -158,6 +362,7 @@ export class JobsManager {
 	}
 
 	async start(args: JobsStartArgs): Promise<JobsAnswer> {
+		if (args.agent !== undefined) return this.startTurn(args);
 		const { runtime, registry } = await this.session(args.session);
 		const selected = args.backends ? resolveBackends(args.backends, registry) : undefined;
 		const job = runtime.submit({

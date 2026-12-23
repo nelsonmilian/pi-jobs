@@ -57,32 +57,33 @@ test("model and reasoning selections map to each CLI flag set", () => {
 test("web permissions remain narrow and existing restrictions remain enabled", () => {
   const grok = command("grok", "q");
   assert.ok(!grok.includes("--disable-web-search"));
-  assert.equal(
-    grok[grok.indexOf("--tools") + 1],
-    "web_search,web_fetch",
-  );
+  // The allowlist flag --tools cannot name the X tools and removes them, so grok runs with the denylist.
+  assert.ok(!grok.includes("--tools"));
+  const grokDenied = (args) => args[args.indexOf("--disallowed-tools") + 1].split(",");
   for (const denied of ["MCPTool", "Bash", "Edit", "Write", "Read", "Grep"]) {
     assert.ok(grok.some((v, i) => v === "--deny" && grok[i + 1] === denied));
   }
   assert.equal(grok[grok.indexOf("--permission-mode") + 1], "dontAsk");
   const grokRead = command("grok", "q", { mode: "workspace" });
-  assert.equal(
-    grokRead[grokRead.indexOf("--tools") + 1],
-    "web_search,web_fetch,read_file,list_dir,grep",
-  );
   const grokWrite = command("grok", "q", {
     mode: "workspace",
     write: true,
     writeRoots: ["/workspace"],
   });
-  assert.equal(
-    grokWrite[grokWrite.indexOf("--tools") + 1],
-    "web_search,web_fetch,read_file,list_dir,grep,run_terminal_cmd,search_replace,write",
-  );
+  // Research removes the workspace tools; read-only workspace keeps the read tools; only a writer gets the edit tools.
+  for (const tool of ["read_file", "list_dir", "grep", "run_terminal_cmd", "search_replace", "write"])
+    assert.ok(grokDenied(grok).includes(tool), tool);
+  for (const tool of ["read_file", "list_dir", "grep"])
+    assert.ok(!grokDenied(grokRead).includes(tool), tool);
+  for (const tool of ["run_terminal_cmd", "search_replace", "write"])
+    assert.ok(grokDenied(grokRead).includes(tool), tool);
+  for (const tool of ["read_file", "list_dir", "grep", "run_terminal_cmd", "search_replace", "write"])
+    assert.ok(!grokDenied(grokWrite).includes(tool), tool);
+  // Web search and the X tools are never denied: the wrapper keeps them available in every mode.
   for (const list of [grok, grokRead, grokWrite]) {
-    const tools = list[list.indexOf("--tools") + 1];
-    for (const invalid of ["x_search", "XSearch", "write_file"])
-      assert.ok(!tools.split(",").includes(invalid), invalid);
+    const denied = grokDenied(list);
+    for (const kept of ["web_search", "web_fetch", "x_user_search", "x_semantic_search", "x_keyword_search", "x_thread_fetch"])
+      assert.ok(!denied.includes(kept), kept);
   }
   const claude = command("claude", "q");
   assert.equal(claude[claude.indexOf("--permission-mode") + 1], "dontAsk");

@@ -19,7 +19,7 @@ import { callerKey, ServerRuntime, SessionAccess } from "@earendil-works/pi-roam
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { JOBS_SWITCHES, JobsToolsKind } from "./contract.ts";
 import { JobsManager } from "./manager.ts";
-import { JobsBoard, JobsHostObject, JobsTools, type JobRow } from "./own.ts";
+import { JobsAgents, JobsBoard, JobsHostObject, JobsTools, type AgentRow, type JobRow } from "./own.ts";
 import { jobsPlugin } from "./plugin.ts";
 
 /** The jobs tool's switches, a value per thing (`switchesValue`). */
@@ -29,16 +29,25 @@ export default defineFacet((host) => {
 	serveToolSwitches(host, JobsToolsKind, JOBS_SWITCHES, JobsSwitches);
 	host.serve(JobsHostObject, (_params, self) => {
 		const published = self.writable<Record<string, JobRow[]>>({});
+		const publishedAgents = self.writable<AgentRow[]>([]);
 		const runtime = self.registry(ServerRuntime);
-		const manager = new JobsManager(published, (fn) => runtime.value.host.root(fn, BACKGROUND_CONTEXT));
+		const manager = new JobsManager(
+			published,
+			publishedAgents,
+			(fn) => runtime.value.host.root(fn, BACKGROUND_CONTEXT),
+		);
 		const rows = self.derive([published], ([all]) => all);
+		const agentRows = self.derive([publishedAgents], ([all]) => all);
 		self.onLive(async (ctx) => {
 			ctx.abortSignal?.addEventListener("abort", () => void manager.shutdown(), { once: true });
 			await untilAborted(ctx);
 		});
 		return {
 			rows,
+			agentRows,
 			backends: ({ session }) => manager.backends(session),
+			agents: (args) => manager.agents(args),
+			agent: (args) => manager.agent(args),
 			start: (args) => manager.start(args),
 			status: (args) => manager.status(args),
 			log: (args) => manager.log(args),
@@ -64,11 +73,28 @@ export default defineFacet((host) => {
 		{ admit: boardAdmit },
 	);
 	host.serve(
+		JobsAgents,
+		(_params, _principal, _admitted, self) => {
+			const hostRef = self.get(JobsHostObject, {});
+			return { agents: self.derive([hostRef.agentRows], ([all]) => all) };
+		},
+		{
+			admit: (_params, principal) =>
+				constant(
+					principal.kind === "person" || principal.kind === "server"
+						? allow({})
+						: deny("jobs: agents are for people"),
+				),
+		},
+	);
+	host.serve(
 		JobsTools,
 		({ session }, _principal, _admitted, self) => {
 			const hostRef = self.get(JobsHostObject, {});
 			return {
 				backends: (_args, ctx) => hostRef.backends({ session }, ctx),
+				agents: (args, ctx) => hostRef.agents({ ...args, session }, ctx),
+				agent: (args, ctx) => hostRef.agent({ ...args, session }, ctx),
 				start: (args, ctx) => hostRef.start({ ...args, session }, ctx),
 				status: (args, ctx) => hostRef.status({ ...args, session }, ctx),
 				log: (args, ctx) => hostRef.log({ ...args, session }, ctx),

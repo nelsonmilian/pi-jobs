@@ -93,7 +93,12 @@ export async function preparePi(
       args: [
         "--mode",
         "rpc",
-        "--no-session",
+        // A persistent agent's turn keeps its session on disk: resume by id, or persist the first turn's new one.
+        ...(spec.resume !== undefined
+          ? ["--session-id", spec.resume]
+          : spec.persistSession
+            ? []
+            : ["--no-session"]),
         "-ns",
         "-nc",
         "-ne",

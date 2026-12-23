@@ -106,7 +106,7 @@ The repository also holds a Pi Roam plugin, `nmilian.jobs`, in `roam/` (`package
 pi-roam plugin install /path/to/pi-jobs
 ```
 
-Or use **Add plugin** on Pi Roam's Plugins page, or `pi__control__plugins__install({ "source": "/path/to/pi-jobs" })` from a session. The plugin gives Pi Roam sessions the `jobs` tool in the code-mode namespace `nmilian__jobs__tools` (behind the `Jobs` agent-tools switch in Settings), rooted at the same `~/.pi/agent` folder: it reads `jobs-backends.json` and writes records under `jobs/`. Jobs run on This device in the conversation's working folder, kept by the server's jobs host so they outlive a worker reload. The plugin's README (`roam/README.md`, also readable with the docs tool as `nmilian.jobs`) lists the actions and the UI: a Jobs pane in a session's area, a live tab per job that opens beside the conversation when a job starts, a composer chip with running and unread counts, tool cards in the transcript, and a prompt section for settled jobs with unread results. The Pi TUI sidebar (`/jobs side`) is Pi-only.
+Or use **Add plugin** on Pi Roam's Plugins page, or `pi__control__plugins__install({ "source": "/path/to/pi-jobs" })` from a session. The plugin gives Pi Roam sessions the `jobs` tool in the code-mode namespace `nmilian__jobs__tools` (behind the `Jobs` agent-tools switch in Settings), rooted at the same `~/.pi/agent` folder: it reads `jobs-backends.json` and writes records under `jobs/`. Jobs run on This device in the conversation's working folder, kept by the server's jobs host so they outlive a worker reload. The plugin's README (`roam/README.md`, also readable with the docs tool as `nmilian.jobs`) lists the actions and the UI: a Jobs pane in a session's area, a live tab per job that opens beside the conversation when a job starts, a Jobs group in the left sidebar with running and unread counts, tool cards in the transcript, and a prompt section for settled jobs with unread results. The Pi TUI sidebar (`/jobs side`) is Pi-only.
 
 ### Update and remove
 
@@ -213,7 +213,7 @@ Native CLIs launch directly, using their supported sandbox and tool-permission i
 | Backend | Execution policy |
 | --- | --- |
 | Codex | `--sandbox read-only` or `workspace-write`, with `approval_policy="never"`; explicit extra write roots use `--add-dir`. |
-| Grok | `--sandbox read-only` or `workspace`, with narrow tool lists, `dontAsk` permissions, and streaming-json progress. Additional write roots are rejected. |
+| Grok | `--sandbox read-only` or `workspace`, with a `--disallowed-tools` denylist (web search, X search and, per mode, the workspace tools stay available; `--tools` would drop the X tools it cannot name), `dontAsk` permissions, and streaming-json progress. Additional write roots are rejected. |
 | Claude | Native Bash sandbox enabled, `failIfUnavailable:true`, unsandboxed retries disabled, and sandbox auto-approval. File writes use root-scoped tool permissions, with referenced roots outside the write roots write-denied. |
 | Antigravity | `--sandbox`, session-only `enableTerminalSandbox:true`, and `proceed-in-sandbox` for writers. No blanket command allow rule; unsandboxed grants are denied. Read-only jobs deny file writes and commands. |
 

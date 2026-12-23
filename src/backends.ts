@@ -1,5 +1,6 @@
 import { checkSelection } from "./cli-support.ts";
 import { builtinPolicies } from "./builtins.ts";
+import { isValidAgentName, isValidSessionId } from "./agents.ts";
 import {
   createDefaultRegistry,
   type BackendRegistry,
@@ -47,7 +48,22 @@ export function normalizeRequest(
     request.maxSteps = defaults.maxSteps;
   if (request.tags === undefined && defaults.tags !== undefined)
     request.tags = [...defaults.tags];
+  if (request.agent !== undefined) {
+    if (!isValidAgentName(request.agent))
+      throw Error("Invalid agent name.");
+    if (request.fallbacks?.length)
+      throw Error("An agent turn cannot use fallback backends.");
+  }
+  if (request.resume !== undefined && !isValidSessionId(request.resume))
+    throw Error("Invalid resume session id.");
+  if (
+    request.persistSession !== undefined &&
+    typeof request.persistSession !== "boolean"
+  )
+    throw Error("persistSession must be a boolean.");
   const backends = resolveBackends(request.backends ?? ["pi"], registry);
+  if (request.agent !== undefined && backends.length !== 1)
+    throw Error("An agent turn runs on exactly one backend.");
   const policies = backends.map((id) => {
     const definition = registry.get(id);
     if (!definition) throw Error(`Backend ${id} is unavailable.`);

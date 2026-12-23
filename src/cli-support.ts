@@ -45,6 +45,41 @@ export function checkSelection(
   return value;
 }
 
+/**
+ * Grok tools removed from the default set. `--tools` is an allowlist that cannot name the X tools
+ * (`x_user_search`, `x_semantic_search`, `x_keyword_search`, `x_thread_fetch`), so it removes them; the denylist
+ * leaves them available alongside web_search, web_fetch, open_page and open_page_with_find.
+ */
+const GROK_ALWAYS_DENIED = [
+  "kill_command_or_subagent",
+  "get_command_or_subagent_output",
+  "todo_write",
+  "scheduler_create",
+  "scheduler_delete",
+  "scheduler_list",
+  "monitor",
+  "search_tool",
+  "use_tool",
+  "update_goal",
+  "enter_plan_mode",
+  "exit_plan_mode",
+  "ask_user_question",
+  "send_feedback",
+  "image_gen",
+  "image_edit",
+  "image_to_video",
+  "reference_to_video",
+];
+
+/** The comma-separated `--disallowed-tools` value for a run: everything the run may not use. */
+export function grokDisallowedTools(workspace: boolean, write: boolean): string {
+  return [
+    ...GROK_ALWAYS_DENIED,
+    ...(workspace ? [] : ["read_file", "list_dir", "grep"]),
+    ...(write ? [] : ["run_terminal_cmd", "search_replace", "write"]),
+  ].join(",");
+}
+
 export function command(
   provider: Provider,
   promptFile: string,
@@ -83,13 +118,8 @@ export function command(
         write ? "workspace" : "read-only",
         "--leader-socket",
         join(dirname(promptFile), "leader.sock"),
-        "--tools",
-        [
-          "web_search",
-          "web_fetch",
-          ...(workspace ? ["read_file", "list_dir", "grep"] : []),
-          ...(write ? ["run_terminal_cmd", "search_replace", "write"] : []),
-        ].join(","),
+        "--disallowed-tools",
+        grokDisallowedTools(workspace, write),
         ...[
           "MCPTool",
           ...(!workspace ? ["Read", "Grep"] : []),

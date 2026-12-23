@@ -89,16 +89,33 @@ export async function prepareCodex(
     buildArgs: ({ workspace, write, writeRoots }) => {
       const model = checkSelection(spec.model, "model");
       const reasoning = checkSelection(spec.effort, "effort");
+      const resume = spec.resume;
+      const persist = resume !== undefined || spec.persistSession === true;
+      // `codex exec resume` takes no --sandbox/--add-dir/--color: the sandbox and extra roots travel as config.
       return [
         "exec",
+        ...(resume !== undefined ? ["resume", resume] : []),
         "--json",
         ...(model ? ["-m", model] : []),
         ...(reasoning
           ? ["-c", `model_reasoning_effort="${reasoning}"`]
           : []),
-        "--sandbox",
-        write ? "workspace-write" : "read-only",
-        ...writeRoots.flatMap((root) => ["--add-dir", root]),
+        ...(resume !== undefined
+          ? [
+              "-c",
+              `sandbox_mode="${write ? "workspace-write" : "read-only"}"`,
+              ...(writeRoots.length
+                ? [
+                    "-c",
+                    `sandbox_workspace_write.writable_roots=${JSON.stringify(writeRoots)}`,
+                  ]
+                : []),
+            ]
+          : [
+              "--sandbox",
+              write ? "workspace-write" : "read-only",
+              ...writeRoots.flatMap((root) => ["--add-dir", root]),
+            ]),
         "--ignore-user-config",
         ...(!workspace ? ["--disable", "shell_tool"] : []),
         "--disable",
@@ -111,10 +128,9 @@ export async function prepareCodex(
         'web_search="live"',
         "-c",
         'approval_policy="never"',
-        "--ephemeral",
+        ...(persist ? [] : ["--ephemeral"]),
         "--skip-git-repo-check",
-        "--color",
-        "never",
+        ...(resume !== undefined ? [] : ["--color", "never"]),
         "-",
       ];
     },

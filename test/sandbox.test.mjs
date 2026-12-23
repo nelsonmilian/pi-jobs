@@ -69,6 +69,7 @@ test("native backends launch directly with native containment settings and no pe
         }
       }
       if (backend === "antigravity") {
+        assert.ok(args.includes("--no-server"));
         assert.ok(args.includes("--sandbox"));
         const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
         assert.equal(settings.enableTerminalSandbox, true);

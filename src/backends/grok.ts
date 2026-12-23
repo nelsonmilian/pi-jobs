@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import { checkSelection, diagnostic } from "../cli-support.ts";
+import { checkSelection, diagnostic, grokDisallowedTools } from "../cli-support.ts";
 import { builtinWriteGate } from "../adapters/write-gate.ts";
 import {
   beginNativeInput,
@@ -34,12 +34,12 @@ export const grokPolicy: BackendPolicy = {
   timeouts: { defaultMs: 600000, maxMs: 3600000 },
   auth: "Grok CLI authentication",
   tools:
-    "Native web search and fetching plus workspace tools with native CLI sandbox/permission controls",
+    "Native web search, X search and URL fetching plus workspace tools with native CLI sandbox/permission controls",
   interface: "streaming-json events",
   model: "Grok CLI model identifier",
   writeGate: builtinWriteGate("grok"),
   researchPromptHint:
-    "For X research use native XSearch; do not substitute site:x.com web search.",
+    "For X research use the native X tools (x_keyword_search, x_semantic_search, x_user_search, x_thread_fetch); do not substitute site:x.com web search.",
 };
 
 const grokCapabilities: AdapterProfile["capabilities"] = {
@@ -67,7 +67,7 @@ export async function probeGrok(
       "--allow",
       "--sandbox",
       "--permission-mode",
-      "--tools",
+      "--disallowed-tools",
       "--leader-socket",
       "--max-turns",
       "--model",
@@ -133,13 +133,8 @@ export async function prepareGrok(
         write ? "workspace" : "read-only",
         "--leader-socket",
         join(dirname(promptFile), "leader.sock"),
-        "--tools",
-        [
-          "web_search",
-          "web_fetch",
-          ...(workspace ? ["read_file", "list_dir", "grep"] : []),
-          ...(write ? ["run_terminal_cmd", "search_replace", "write"] : []),
-        ].join(","),
+        "--disallowed-tools",
+        grokDisallowedTools(workspace, write),
         ...[
           "MCPTool",
           ...(!workspace ? ["Read", "Grep"] : []),
@@ -156,6 +151,8 @@ export async function prepareGrok(
         "--no-subagents",
         "--max-turns",
         workspace ? "40" : "8",
+        // A persistent agent's turn continues its session by id (grok keeps sessions on disk by default).
+        ...(spec.resume !== undefined ? ["--resume", spec.resume] : []),
       ];
     },
   });

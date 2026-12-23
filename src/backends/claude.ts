@@ -145,7 +145,11 @@ export async function prepareClaude(
         '{"mcpServers":{}}',
         ...(model ? ["--model", model] : []),
         ...(reasoning ? ["--effort", reasoning] : []),
-        "--no-session-persistence",
+        // A persistent agent's turn keeps its session on disk: resume by id, or persist the first turn's new one.
+        ...(spec.resume !== undefined ? ["--resume", spec.resume] : []),
+        ...(spec.resume !== undefined || spec.persistSession === true
+          ? []
+          : ["--no-session-persistence"]),
         "--permission-prompts",
         "none",
       ];

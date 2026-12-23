@@ -57,8 +57,29 @@ const Parameters = obj({
 			"workspace: local read tools; write:true enables edits for one backend. research: native web tools only, task/context. Defaults to workspace for Pi or workspace inputs, otherwise research.",
 		),
 	),
-	action: opt(oneOf("backends", "start", "status", "log", "wait", "stop", "diff", "prune")),
+	action: opt(
+		oneOf("backends", "agents", "agent", "start", "status", "log", "wait", "stop", "diff", "prune"),
+	),
 	task: opt(str({ min: 1, max: 16000 })),
+	agent: opt(
+		described(
+			str({ max: 32 }),
+			"Persistent agent name: start sends a turn to it; action agent defines, resets or removes it; action agents lists them.",
+		),
+	),
+	backend: opt(
+		described(str({ max: 32 }), "For action agent: the CLI backend the agent runs on (claude, codex, grok, antigravity, pi)."),
+	),
+	role: opt(
+		described(
+			str({ max: 4000 }),
+			"For action agent: the agent's standing role, sent as context with every turn.",
+		),
+	),
+	reset: opt(
+		described(bool(), "For action agent: forget the agent's native session; its next turn starts a new one."),
+	),
+	delete: opt(described(bool(), "For action agent: remove the agent. Its stored jobs stay.")),
 	cwd: opt(
 		described(
 			str({ max: 500 }),
@@ -163,7 +184,9 @@ export const JOBS_DESCRIPTION =
 export const JOBS_INSTRUCTIONS =
 	"One tool, `jobs`, with `action`:\n" +
 	"- `backends`: executor capabilities; does not prove a CLI is installed or logged in.\n" +
-	"- `start`: `task` (required) and optional `context`, `refs`, `write`, `writeRoots`, `mode`, `model`, `reasoning`, `backends` (default [pi]), `fallbacks`, `timeoutMs`, `idleTimeoutMs`, `budgetUsd`, `maxSteps`, `notify`, `tags`, `cwd`, `env`, `dependsOn`, `worktree`/`branch`, `format`/`resultSchema`, `waitTimeoutMs`. Returns immediately unless `waitTimeoutMs` is given. Writes require exactly one primary backend; `worktree:true` runs a write job in a fresh git worktree. Jobs run on This device.\n" +
+	"- `agents`: lists persistent project agents (name, backend, workspace, idle/running, turns, session).\n" +
+	"- `agent`: defines or updates one with `agent` (name) plus `backend`, `cwd`, `role`, optional `model`, `reasoning`, `write`, `writeRoots`; `reset:true` forgets its session, `delete:true` removes it.\n" +
+	"- `start`: `task` (required) and optional `context`, `refs`, `write`, `writeRoots`, `mode`, `model`, `reasoning`, `backends` (default [pi]), `fallbacks`, `timeoutMs`, `idleTimeoutMs`, `budgetUsd`, `maxSteps`, `notify`, `tags`, `cwd`, `env`, `dependsOn`, `worktree`/`branch`, `format`/`resultSchema`, `waitTimeoutMs`; or `agent` (name) to send a turn to a persistent agent: it runs on that agent's backend, in its workspace, with its role, resuming its session. Returns immediately unless `waitTimeoutMs` is given. Writes require exactly one primary backend; `worktree:true` runs a write job in a fresh git worktree. Jobs run on This device.\n" +
 	"- `status`: with no `jobId`, lists jobs; with `jobId`, reads its report (unread results first).\n" +
 	"- `wait`: waits for `jobId` (`waitTimeoutMs`, default 20000) and reads its report. Aborting leaves the job running.\n" +
 	"- `log`: reads `jobId`'s action log (`since` byte offset, `maxBytes`, or `query` to search).\n" +
@@ -215,6 +238,27 @@ export function jobsTools(
 					switch (action) {
 						case "backends":
 							return tools.backends({}, ctx);
+						case "agents":
+							return tools.agents({ session }, ctx);
+						case "agent": {
+							if (!params.agent) throw Error("agent requires the agent name in `agent`.");
+							return tools.agent(
+								{
+									session,
+									agent: params.agent,
+									...(params.backend === undefined ? {} : { backend: params.backend }),
+									...(params.cwd === undefined ? {} : { cwd }),
+									...(params.role === undefined ? {} : { role: params.role }),
+									...(params.model === undefined ? {} : { model: params.model }),
+									...(params.reasoning === undefined ? {} : { reasoning: params.reasoning }),
+									...(params.write === undefined ? {} : { write: params.write }),
+									...(params.writeRoots === undefined ? {} : { writeRoots: params.writeRoots }),
+									...(params.reset === undefined ? {} : { reset: params.reset }),
+									...(params.delete === undefined ? {} : { delete: params.delete }),
+								},
+								ctx,
+							);
+						}
 						case "start": {
 							const started = await tools.start(
 								{
@@ -244,6 +288,7 @@ export function jobsTools(
 									...(params.branch === undefined ? {} : { branch: params.branch }),
 									...(params.format === undefined ? {} : { format: params.format }),
 									...(params.resultSchema === undefined ? {} : { resultSchema: params.resultSchema }),
+									...(params.agent === undefined ? {} : { agent: params.agent }),
 								},
 								ctx,
 							);

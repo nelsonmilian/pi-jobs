@@ -76,6 +76,9 @@ export async function probeAntigravity(
     executable: "agy",
     helpArgs: ["--help"],
     requiredFlags: [
+      // Keep a job's turn owned by its process: attached to the shared CLI server, a
+      // stopped job's turn would keep running there after the process is killed.
+      "--no-server",
       "--input-format",
       "--output-format",
       "--model",
@@ -120,6 +123,7 @@ export async function prepareAntigravity(
           !writeRoots.some((w) => root === w || root.startsWith(w + "/")),
       );
       return [
+        "--no-server",
         "--sandbox",
         "--input-format",
         "stream-json",
@@ -151,6 +155,8 @@ export async function prepareAntigravity(
         "--disable-slash-commands",
         ...modelArgs,
         ...(reasoning ? ["--effort", reasoning] : []),
+        // A persistent agent's turn continues its conversation by id (agy keeps conversations by default).
+        ...(spec.resume !== undefined ? ["--conversation", spec.resume] : []),
       ];
     },
   });

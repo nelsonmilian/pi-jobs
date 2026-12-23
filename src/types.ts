@@ -136,6 +136,10 @@ export interface RunSpecBase {
   timeoutMs: number;
   /** Extra environment variables for the job's child process (never persisted in the job record). */
   env?: Record<string, string>;
+  /** Continue a native session by id (a persistent agent's turn); each adapter passes its CLI's resume flag. */
+  resume?: string;
+  /** Persist this run's native session even without a resume id, so a later turn can continue it. */
+  persistSession?: boolean;
 }
 /**
  * Access is one choice, not two fields that can disagree. A research run carries no
@@ -232,6 +236,12 @@ export interface JobRequest {
   resultSchema?: Record<string, unknown> | undefined;
   detach?: boolean | undefined;
   notes?: string[] | undefined;
+  /** The persistent agent this job is a turn of. */
+  agent?: string | undefined;
+  /** Continue this native session id; set by the agent registry for a later turn. */
+  resume?: string | undefined;
+  /** Persist the native session for a later turn (a persistent agent's first turn). */
+  persistSession?: boolean | undefined;
 }
 export interface RootChange {
   dir: string;
@@ -284,6 +294,8 @@ export interface JobSnapshot {
   cwd: string;
   task: string;
   backends: Backend[];
+  /** The persistent agent this job is a turn of, when it is one. */
+  agent?: string;
   phase: Phase;
   status: JobStatus;
   outcome?: Outcome;

@@ -56,6 +56,7 @@ export function rowOf(job: JobSnapshot): JobRow {
 	return {
 		id: job.id,
 		task: job.task,
+		...(job.agent === undefined ? {} : { agent: job.agent }),
 		mode: job.mode,
 		backends: [...job.backends],
 		phase: job.phase,

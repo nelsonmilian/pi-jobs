@@ -131,6 +131,15 @@ A dependent review with a structured result:
 
 Worktree jobs need a git repository and `write:true`. They start from the `HEAD` commit, so uncommitted edits and ignored files such as `node_modules` are absent. Changes stay uncommitted in the kept worktree, so merging the branch alone does not bring them over: get the path from `diff`, then review and integrate from there. To have another job review it, collect the writer first, then start the reviewer with `cwd` set to that path. A run with no changes (ignored files do not count) removes its worktree and branch.
 
+## Persistent agents
+
+A persistent agent is a named native session of one CLI backend, bound to a workspace, with a standing role. Use one when the same project needs a long-lived specialist the main agent sends turns to (a reviewer, an implementer, a researcher) so the specialist keeps its own context and the main conversation keeps only receipts. A turn is an ordinary job: one process, deadlines, write lease, report and completion pointer; the run resumes the agent's native session (`claude --resume`, `codex exec resume`, `agy --conversation`, `grok --resume`, `pi --session-id`).
+
+- `jobs {"action":"agent","agent":"claude","backend":"claude","cwd":"<folder>","role":"<standing role>"}` defines or updates an agent; add `write:true` (and optional `writeRoots`), `model`, `reasoning` as needed. `reset:true` forgets its session, `delete:true` removes it.
+- `jobs {"action":"agents"}` lists them: backend, workspace, idle/running, turns, session id.
+- `jobs {"action":"start","agent":"claude","task":"…"}` sends a turn. It runs on that agent's backend, in its workspace, with its role as context, and resumes its session; the agent's first turn starts and persists a new session, whose id is recorded when the turn settles. Do not pass `backends`, `fallbacks`, `cwd` or `write` with `agent`: the agent's own settings apply. One turn runs per agent at a time (`agent_busy` otherwise); wait for or stop the running turn first.
+- Agent records live in `~/.pi/agent/jobs/agents/<name>.json`, shared by Pi and Pi Roam; they hold no credentials. The CLI's own session store keeps the conversation.
+
 ## Set limits
 
 All times are **milliseconds**.
