@@ -6,7 +6,7 @@
 
 Run bounded background work through **Pi, Codex, Claude Code, Grok, or Antigravity**, or a configured local CLI adapter, using one `jobs` tool. Each backend keeps its native authentication and agent tools. A shared runtime handles execution deadlines, cancellation, workspace ownership, reports, and completion pointers.
 
-This is an early release. Install it from git, pinned to a tag, or from a clone.
+This is an early release. Install it from git, pinned to a tag, or from a clone; there is no npm package.
 
 ## Install
 

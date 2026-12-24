@@ -14,6 +14,7 @@
 - The bundled skill scopes persistent agents to the Pi Roam tool; the Pi CLI `jobs` tool does not expose `agent`/`agents`.
 - README and SECURITY.md corrections: validated-write note, Codex/Grok sandbox links, Pi Roam Node requirement, kept worktrees and native session stores, `budgetUsd` caveat, `env` restrictions, non-affiliation note, and persistent-agent scope.
 - Roam UI text and card labels cover `diff`, `prune`, `agent`, and `agents`; corrected the job-tab description and two CSS token names.
+- Distribution stays git-only (`private: true` remains in `package.json`); docs no longer describe npm publication.
 
 ### Validation
 
@@ -27,7 +28,7 @@
 
 ### Fixed
 
-- The npm tarball includes `roam/`, so npm installs carry the Pi Roam plugin and its `./roam/contract` exports.
+- The packaged tarball (`npm pack`) includes `roam/`, so the Pi Roam plugin and its `./roam/contract` exports travel with the package.
 
 ### Changed
 
