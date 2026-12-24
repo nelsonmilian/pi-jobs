@@ -207,13 +207,16 @@ test("job returns preparing immediately, excludes writers, and waits through fin
     notify: "none",
   });
   assert.equal(a.phase, "preparing");
-  await pause(150);
+  for (let i = 0; i < 80 && launched === 0; i++) await pause(25);
   assert.equal(launched, 1);
   gate.resolve();
-  await pause(50);
-  const active = [a, b].find(
-    (x) => runtime.snapshot(x.id).phase === "finalizing",
-  );
+  let active;
+  for (let i = 0; i < 80 && active === undefined; i++) {
+    active = [a, b].find(
+      (x) => runtime.snapshot(x.id).phase === "finalizing",
+    );
+    if (active === undefined) await pause(25);
+  }
   assert.ok(active);
   assert.equal((await runtime.wait(active.id, 20)).phase, "finalizing");
   finalGate.resolve();
