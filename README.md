@@ -2,6 +2,8 @@
 
 ![Pi Jobs banner](docs/banner.png)
 
+[![Checks](https://github.com/nelsonmilian/pi-jobs/actions/workflows/check.yml/badge.svg)](https://github.com/nelsonmilian/pi-jobs/actions/workflows/check.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Run bounded background work through **Pi, Codex, Claude Code, Grok, or Antigravity**, or a configured local CLI adapter, using one `jobs` tool. Each backend keeps its native authentication and agent tools. A shared runtime handles execution deadlines, cancellation, workspace ownership, reports, and completion pointers.
 
 This is an early release. Install it from git, pinned to a tag, or from a clone.
