@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Worktree runs keep their worktree when the workspace observation is incomplete instead of deleting possibly edited files.
+- Per-job `env` refuses loader and execution variables (`PATH`, `NODE_OPTIONS`, `LD_*`, `DYLD_*`, `PI_JOBS_*`, and similar).
+- `package.json` `exports` now exposes the package root, `./backend-api`, and `./package.json` alongside the Roam contracts.
+- Corrected stale compatibility shims (`command()` and `probeCLI`) for Antigravity `--no-server` and Grok `--disallowed-tools`.
+
+### Changed
+
+- The bundled skill scopes persistent agents to the Pi Roam tool; the Pi CLI `jobs` tool does not expose `agent`/`agents`.
+- README and SECURITY.md corrections: validated-write note, Codex/Grok sandbox links, Pi Roam Node requirement, kept worktrees and native session stores, `budgetUsd` caveat, `env` restrictions, non-affiliation note, and persistent-agent scope.
+- Roam UI text and card labels cover `diff`, `prune`, `agent`, and `agents`; corrected the job-tab description and two CSS token names.
+
+### Validation
+
+- `npm run check`: 147 automated tests passed.
+
 ## 0.5.0 - 2026-12-24
 
 ### Added
@@ -8,7 +27,7 @@
 
 ### Fixed
 
-- The published package includes `roam/`, so npm tarballs carry the Pi Roam plugin and its `./roam/contract` exports.
+- The npm tarball includes `roam/`, so npm installs carry the Pi Roam plugin and its `./roam/contract` exports.
 
 ### Changed
 

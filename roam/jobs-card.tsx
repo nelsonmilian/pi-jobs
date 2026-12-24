@@ -64,6 +64,14 @@ function labelOf(call: CardCall): Label {
 			return { kind: "read", verb: messages.message("cardReadLog"), ...(jobId ? { object: jobId } : {}) };
 		case "stop":
 			return { kind: "tool", verb: messages.message("cardStopped"), ...(jobId ? { object: jobId } : {}) };
+		case "diff":
+			return { kind: "tool", verb: messages.message("cardDiffed"), ...(jobId ? { object: jobId } : {}) };
+		case "prune":
+			return { kind: "tool", verb: messages.message("cardPruned"), ...(jobId ? { object: jobId } : {}) };
+		case "agent":
+			return { kind: "tool", verb: messages.message("cardAgent"), ...(typeof args.agent === "string" ? { object: args.agent } : {}) };
+		case "agents":
+			return { kind: "tool", verb: messages.message("cardAgents") };
 		case "backends":
 			return { kind: "tool", verb: messages.message("cardListedBackends") };
 		default:

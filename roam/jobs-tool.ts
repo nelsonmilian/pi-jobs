@@ -178,7 +178,7 @@ const Output = obj({
 
 /** The namespace's one line in every request. */
 export const JOBS_DESCRIPTION =
-	"Background jobs: run bounded tasks through Pi or native coding CLIs (codex, claude, grok, antigravity), with status, logs, waits and stop.";
+	"Background jobs: run bounded tasks through Pi or native coding CLIs (codex, claude, grok, antigravity), with status, logs, waits, diff, prune and stop.";
 
 /** How to use the tool, on demand (`api("nmilian__jobs__tools")`). */
 export const JOBS_INSTRUCTIONS =
@@ -193,7 +193,7 @@ export const JOBS_INSTRUCTIONS =
 	"- `diff`: lists the workspace changes and worktree a job observed.\n" +
 	"- `stop`: stops `jobId`.\n" +
 	"- `prune`: deletes stored files of settled, read jobs (all, or one with `jobId`).\n" +
-	"Verify returned claims and workspace changes before relying on them. Settled jobs with unread results also appear in a prompt section, and the Jobs pane in the session shows them live.";
+	"Verify returned claims and workspace changes before relying on them. Settled jobs with unread results also appear in a prompt section, and the Jobs pane in the session shows them live; a settled job can be cleared from the pane without deleting its stored files.";
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
 	typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;

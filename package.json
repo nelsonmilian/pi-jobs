@@ -70,8 +70,11 @@
     ]
   },
   "exports": {
+    ".": "./index.ts",
+    "./backend-api": "./src/backend-api.ts",
     "./roam/contract": "./roam/contract.ts",
-    "./roam/contract.web": "./roam/contract.web.ts"
+    "./roam/contract.web": "./roam/contract.web.ts",
+    "./package.json": "./package.json"
   },
   "peerDependenciesMeta": {
     "@earendil-works/pi-roam": {

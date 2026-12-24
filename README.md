@@ -108,7 +108,7 @@ The repository also holds a Pi Roam plugin, `nmilian.jobs`, in `roam/` (`package
 pi-roam plugin install /path/to/pi-jobs
 ```
 
-Or use **Add plugin** on Pi Roam's Plugins page, or `pi__control__plugins__install({ "source": "/path/to/pi-jobs" })` from a session. The plugin gives Pi Roam sessions the `jobs` tool in the code-mode namespace `nmilian__jobs__tools` (behind the `Jobs` agent-tools switch in Settings), rooted at Pi's agent folder (`~/.pi/agent`, or `PI_CODING_AGENT_DIR` when set): it reads `jobs-backends.json` and writes records under `jobs/`. Jobs run on This device in the conversation's working folder, kept by the server's jobs host so they outlive a worker reload. The plugin's README (`roam/README.md`, also readable with the docs tool as `nmilian.jobs`) lists the actions and the UI: a Jobs pane in a session's area, a live tab per job that opens beside the conversation when a job starts, a Jobs group in the left sidebar with running and unread counts, tool cards in the transcript, and a prompt section for settled jobs with unread results. The Pi TUI sidebar (`/jobs side`) is Pi-only.
+Or use **Add plugin** on Pi Roam's Plugins page, or `pi__control__plugins__install({ "source": "/path/to/pi-jobs" })` from a session. Pi Roam itself requires Node.js 26.15.1 or newer. The plugin gives Pi Roam sessions the `jobs` tool in the code-mode namespace `nmilian__jobs__tools` (behind the `Jobs` agent-tools switch in Settings), including the persistent-agent actions (`agent`, `agents`, and `start` with `agent`), rooted at Pi's agent folder (`~/.pi/agent`, or `PI_CODING_AGENT_DIR` when set): it reads `jobs-backends.json` and writes records under `jobs/`. Jobs run on This device in the conversation's working folder, kept by the server's jobs host so they outlive a worker reload. The plugin's README (`roam/README.md`, also readable with the docs tool as `nmilian.jobs`) lists the actions and the UI: a Jobs pane in a session's area, a live tab per job that opens beside the conversation when a job starts, a Jobs group in the left sidebar with running and unread counts, tool cards in the transcript, and a prompt section for settled jobs with unread results. The Pi TUI sidebar (`/jobs side`) is Pi-only.
 
 ### Update and remove
 
@@ -118,7 +118,7 @@ pi update --extensions                          # every installed package
 pi remove git:github.com/nelsonmilian/pi-jobs   # alias: pi uninstall
 ```
 
-Pass the same source string you installed, and add `-l` for a project entry. `pi remove` deletes the settings entry, and for a git source it also removes the cloned checkout under Pi's package directory. Job history stays under Pi's configured agent directory (`getAgentDir()`, normally `~/.pi/agent`) in `jobs/` and `job-locks/`. Delete those directories to clear prompts, logs, and reports.
+Pass the same source string you installed, and add `-l` for a project entry. `pi remove` deletes the settings entry, and for a git source it also removes the cloned checkout under Pi's package directory. Job history stays under Pi's configured agent directory (`getAgentDir()`, normally `~/.pi/agent`) in `jobs/` and `job-locks/`. Delete those directories to clear prompts, logs, and reports; kept worktrees live under `<agentDir>/worktrees/`, and each native CLI keeps its own session store for persistent-agent conversations.
 
 ### One copy at a time
 
@@ -143,8 +143,10 @@ Start a read-only project review with Pi:
 Allow a native agent to edit the current project:
 
 ```json
-{"action":"start","backends":["codex"],"mode":"workspace","write":true,"task":"Implement the agreed fix and run relevant checks. Report changes and validation."}
+{"action":"start","backends":["claude"],"mode":"workspace","write":true,"task":"Implement the agreed fix and run relevant checks. Report changes and validation."}
 ```
+
+Writes require a CLI build inside the validated range listed under [Compatibility and boundaries](#compatibility-and-boundaries). A build outside the range is refused unless you set `PI_JOBS_UNTESTED_WRITE=1`, which admits it with a warning.
 
 Research with native tools:
 
@@ -178,11 +180,11 @@ Other actions are `backends`, `status`, `log`, `diff`, `stop`, and `prune`. `bac
 | `model`, `reasoning` | Strings or maps keyed by backend. Supported values depend on the CLI/model. |
 | `timeoutMs` | Per-run execution deadline in milliseconds. Default 600000 (10 min), max 3600000 (1 hour). |
 | `idleTimeoutMs` | Stop a run that produces no progress for this many milliseconds. Progress, usage and configuration events reset the idle clock. |
-| `budgetUsd` | Stop the job when its live cost reaches this many USD. Stops with `budget_exceeded`. |
+| `budgetUsd` | Stop the job when its live cost reaches this many USD. Stops with `budget_exceeded`. Native CLIs report cost only when a run ends or not at all, so a single native run cannot be stopped midway by this budget; pair it with `timeoutMs` and `maxSteps`. |
 | `maxSteps` | Stop the job when its combined tool/status steps reach this count. Stops with `step_limit_exceeded`. |
 | `tags` | Up to eight labels (1–32 characters) for grouping and filtering in the Jobs pane. |
 | `dependsOn` | Up to eight job ids that must settle successfully before this job starts; their results are included as context. A failed dependency stops the dependent job with a note. |
-| `env` | Extra environment variables for the job's CLI process (at most 32, secret-like values redacted from logs). Never written to the job record. |
+| `env` | Extra environment variables for the job's CLI process (at most 32, secret-like values redacted from logs). Never written to the job record. Loader and execution variables (`PATH`, `NODE_OPTIONS`, `LD_*`, `DYLD_*`, `PI_JOBS_*`, and similar) are refused. |
 | `format`, `resultSchema` | `format:"json"` asks for JSON output and validates it against `resultSchema` (a JSON Schema object, 8000 characters maximum). `resultSchema` implies `format:"json"`; a valid result carries its parsed `json` field, an invalid one fails with `invalid_json_result`. |
 | `waitTimeoutMs` | Caller wait budget. On `start`, optionally waits inline; separate `wait` defaults to 20000. |
 | `notify` | `brief` sends a completion pointer; `on-failure` notifies only when the job does not complete successfully; `none` stays silent. `full` is a deprecated alias for brief. |
@@ -208,7 +210,7 @@ Pi child jobs disable general extension discovery, MCP, skills, context files, a
 
 ## Compatibility and boundaries
 
-Writes are gated twice. First the CLI must advertise every flag the adapter invokes, including the restriction flags such as `--sandbox`, `--permission-prompts`, or `--deny`; a missing flag is refused by name. Second the version must sit inside a validated range, floor inclusive and cap exclusive: Pi `>=1.5.0 <2.0.0`, Codex `>=0.167.0 <0.178.0`, Claude Code `>=2.1.319 <3.0.0`, Grok `>=1.0.70 <2.0.0`, Antigravity `>=1.4.12 <2.0.0`. Codex is measured in minor series because a `0.x` minor bump is allowed to break. A routine CLI update therefore keeps write support, while an untested major line stays refused until it is validated. To write on a build above the cap anyway, set `PI_JOBS_UNTESTED_WRITE=1`; the job result then carries a warning naming that build. Unknown profiles fail closed; there is no permissive retry.
+Writes are gated twice. First the CLI must advertise the restriction flags the adapter invokes, such as `--sandbox`, `--permission-prompts`, or `--deny`; a missing flag is refused by name. Second the version must sit inside a validated range, floor inclusive and cap exclusive: Pi `>=1.5.0 <2.0.0`, Codex `>=0.167.0 <0.178.0`, Claude Code `>=2.1.319 <3.0.0`, Grok `>=1.0.70 <2.0.0`, Antigravity `>=1.4.12 <2.0.0`. Codex is measured in minor series because a `0.x` minor bump is allowed to break. A routine CLI update therefore keeps write support, while an untested major line stays refused until it is validated. To write on a build above the cap anyway, set `PI_JOBS_UNTESTED_WRITE=1`; the job result then carries a warning naming that build. Unknown profiles fail closed; there is no permissive retry.
 
 Native CLIs launch directly, using their supported sandbox and tool-permission interfaces:
 
@@ -221,7 +223,7 @@ Native CLIs launch directly, using their supported sandbox and tool-permission i
 
 There is no extension-owned seatbelt/bubblewrap wrapper or sandbox fallback. The native CLIs control their dependencies, supported platforms, temporary/state access, network policy, and managed-setting precedence. Read-only means job tools/native policy; it does not mean no CLI state changes. Claude and Antigravity sandbox terminal commands; their in-process file tools use native permission controls. Antigravity documents that unavailable sandbox support can degrade to interactive approval; unattended jobs cannot answer those approvals. Treat requested settings as configuration, not attestation that every native tool is inside one OS boundary.
 
-Native sandbox details: [Codex](https://learn.chatgpt.com/docs/security), [Grok](https://docs.x.ai/build/features/sandbox), [Claude](https://code.claude.com/docs/en/sandboxing), [Antigravity](https://antigravity.google/docs/sandbox?tab=cli).
+Native sandbox details: [Codex](https://learn.chatgpt.com/docs/sandboxing), [Grok](https://docs.grok.com/build/features/sandbox), [Claude](https://code.claude.com/docs/en/sandboxing), [Antigravity](https://antigravity.google/docs/sandbox?tab=cli).
 
 Native CLI use stays within each provider's terms. The extension runs published, unmodified CLI binaries through their documented headless and sandbox/permission interfaces. It leaves authentication to each CLI, does not read or pool credentials, does not resell or intermediate access for other users, and does not scrape provider sites, harvest outputs, train competing models, or bypass limits. It captures only the documented non-interactive output for the task it ran.
 
@@ -233,6 +235,8 @@ Account terms depend on how each CLI authenticates:
 - **Antigravity:** the [Additional Terms](https://antigravity.google/terms) permit calling the unmodified CLI in headless mode from another harness. Google records and stores Interactions and may use consumer interactions to improve its products, so do not send material you are not permitted to share.
 
 Consumer plans can have different data-use and automation rules from API or commercial accounts. Check the account that authenticates each CLI before sending sensitive code or using jobs for continuous automation. This is an operational summary, not legal advice.
+
+Pi Jobs is an independent project, not affiliated with or endorsed by OpenAI, Anthropic, xAI, Google, or the maintainers of Pi. Product names and icons belong to their owners.
 
 Pi writers use tool restrictions and workspace leases, not an OS sandbox for bash. Leases coordinate participating jobs; external editors remain possible. Cleanup covers owned process groups, not descendants that deliberately escape them. Interrupted writer launches and unconfirmed cleanup leave leases quarantined for inspection.
 
@@ -265,7 +269,7 @@ The five built-ins are standalone modules under `src/backends/`: `pi`, `codex`, 
 }
 ```
 
-`modules` accepts existing absolute file paths only. `disabled` hides built-in or configured backends. `overrides` supports per-backend `enabled` and timeouts (`100` to `3600000` milliseconds). Invalid config is reported through `jobs {"action":"backends"}` and never removes the built-ins. Project directories cannot auto-load code.
+`modules` accepts existing absolute file paths only. `disabled` hides built-in or configured backends. `overrides` supports per-backend `enabled` and timeouts (`100` to `3600000` milliseconds). `defaults` applies session defaults (`backends`, `mode`, `notify`, `timeoutMs`, `idleTimeoutMs`, `budgetUsd`, `maxSteps`, `tags`) when a request omits them; see [docs/backends.md](docs/backends.md). Invalid config is reported through `jobs {"action":"backends"}` and never removes the built-ins. Project directories cannot auto-load code.
 
 ### Module contract
 

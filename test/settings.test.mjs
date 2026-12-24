@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, rm, stat, truncate } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -238,6 +238,14 @@ test("tags are validated, stored, and env never reaches the job record", async (
     () => runtime.submit({ task: "x", cwd: root, env: { PI_JOBS_ACTIVE: "0" } }),
     /env/i,
   );
+  for (const env of [
+    { PATH: "/tmp" },
+    { NODE_OPTIONS: "--require ./evil.js" },
+    { LD_PRELOAD: "/tmp/evil.so" },
+    { DYLD_INSERT_LIBRARIES: "/tmp/evil.dylib" },
+    { PI_JOBS_PI_EXTENSIONS: "[]" },
+  ])
+    assert.throws(() => runtime.submit({ task: "x", cwd: root, env }), /env/i);
   const job = runtime.submit({
     task: "env",
     cwd: root,
@@ -381,6 +389,45 @@ test("worktree runs a write job on a new branch and keeps changes; no-change run
   assert.equal(cleanDone.worktree, undefined);
   assert.ok(cleanDone.cwd.endsWith("/repo"));
   assert.ok(cleanDone.notes.some((line) => line.startsWith("Worktree removed")));
+});
+
+test("worktree is kept when its changes cannot be verified", async (t) => {
+  const { JobRuntime } = await implementation("runtime");
+  const root = await fixture(t);
+  const repo = join(root, "repo");
+  await mkdir(repo);
+  const git = (...args) => execFileSync("git", args, { cwd: repo, stdio: "pipe" });
+  git("init", "-q");
+  git("config", "user.email", "test@example.invalid");
+  git("config", "user.name", "Test");
+  await writeFile(join(repo, "file.txt"), "before");
+  // A file over the 64 MiB fingerprint limit makes the observation incomplete.
+  const big = join(repo, "big.bin");
+  await writeFile(big, "");
+  await truncate(big, 65 * 1024 * 1024);
+  git("add", ".");
+  git("commit", "-qm", "base");
+  const runtime = new JobRuntime({
+    root: join(root, "state"),
+    sessionId: "test",
+    adapters: { pi: { run: async () => success("no changes") } },
+  });
+  t.after(() => runtime.shutdown());
+  const job = runtime.submit({
+    task: "noop",
+    cwd: repo,
+    write: true,
+    worktree: true,
+    notify: "none",
+  });
+  const done = await runtime.wait(job.id, 10000);
+  assert.equal(done.outcome, "succeeded");
+  assert.ok(done.worktree, "worktree kept when observation is incomplete");
+  assert.ok(
+    done.notes.some((line) => line.includes("could not be verified")),
+    done.notes.join("\n"),
+  );
+  assert.equal(await readFile(join(done.worktree.path, "file.txt"), "utf8"), "before");
 });
 
 test("fallbacks run only after primary failures and can complete the job", async (t) => {

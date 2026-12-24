@@ -1,7 +1,7 @@
 // Persistent project agents: a named native session of one CLI backend, bound to a workspace, that the main agent
 // sends turns to. A turn is an ordinary job whose run resumes the agent's session; this registry remembers the
-// session id and the one turn in flight, under `<root>/jobs/agents/<name>.json` (shared by Pi and Pi Roam, so the
-// same agent works from every session and from the Pi CLI). It never holds credentials.
+// session id and the one turn in flight, under `<root>/jobs/agents/<name>.json` (shared across Pi Roam sessions, so
+// the same agent works from every session). It never holds credentials.
 
 import {
   chmodSync,

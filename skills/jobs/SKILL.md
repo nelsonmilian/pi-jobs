@@ -131,7 +131,9 @@ A dependent review with a structured result:
 
 Worktree jobs need a git repository and `write:true`. They start from the `HEAD` commit, so uncommitted edits and ignored files such as `node_modules` are absent. Changes stay uncommitted in the kept worktree, so merging the branch alone does not bring them over: get the path from `diff`, then review and integrate from there. To have another job review it, collect the writer first, then start the reviewer with `cwd` set to that path. A run with no changes (ignored files do not count) removes its worktree and branch.
 
-## Persistent agents
+## Persistent agents (Pi Roam tool only)
+
+These actions exist on the Pi Roam `jobs` tool. The Pi CLI extension's `jobs` tool does not expose `agent`, `agents`, or `start` with `agent`; on Pi CLI, start ordinary one-shot jobs instead.
 
 A persistent agent is a named native session of one CLI backend, bound to a workspace, with a standing role. Use one when the same project needs a long-lived specialist the main agent sends turns to (a reviewer, an implementer, a researcher) so the specialist keeps its own context and the main conversation keeps only receipts. A turn is an ordinary job: one process, deadlines, write lease, report and completion pointer; the run resumes the agent's native session (`claude --resume`, `codex exec resume`, `agy --conversation`, `grok --resume`, `pi --session-id`).
 

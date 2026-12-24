@@ -104,6 +104,10 @@ export const messages = jobsPlugin.messages({
 		cardListedJobs: "Listed jobs",
 		cardReadLog: "Read job log",
 		cardStopped: "Stopped job",
+		cardDiffed: "Checked job changes",
+		cardPruned: "Pruned jobs",
+		cardAgent: "Updated agent",
+		cardAgents: "Listed agents",
 		cardListedBackends: "Listed job backends",
 		cardJobs: (count: number, place: "first" | "later") =>
 			`${place === "first" ? "Ran" : "ran"} ${count === 1 ? "a background job" : `${count} background jobs`}`,

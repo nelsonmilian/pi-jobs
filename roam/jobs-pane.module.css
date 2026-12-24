@@ -576,11 +576,11 @@
 }
 
 .tag {
-	border-radius: var(--semantic-dimension-border-radius-full);
+	border-radius: var(--semantic-dimension-radius-full);
 	background: var(--semantic-color-background-fill-secondary);
 	color: var(--semantic-color-text-secondary);
 	font: var(--jobs-caption);
-	padding: var(--semantic-dimension-space-padding-2x-small) var(--semantic-dimension-space-padding-small);
+	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-small);
 	white-space: nowrap;
 }
 

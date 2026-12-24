@@ -35,6 +35,7 @@ test("model and reasoning selections map to each CLI flag set", () => {
       "--effort",
     ),
   );
+  assert.ok(command("antigravity", "q").includes("--no-server"));
   assert.ok(claude.includes("stream-json") && claude.includes("--verbose"));
   assert.deepEqual(command("codex", "q"), command("codex", "q", {}));
 

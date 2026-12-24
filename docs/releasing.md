@@ -9,6 +9,6 @@
 - Review tracked files and history for credentials, runtime data, personal paths, and private task content. Run GitHub secret scanning where available.
 - Review dependency vulnerability notices and license/attribution obligations.
 - Enable and verify GitHub private vulnerability reporting; update SECURITY.md.
-- Review MIT licensing, package name, changelog, and version. Review repository visibility and npm publication settings before changing them.
+- Review MIT licensing, package name, changelog, and version. Update the version in `package.json`, `roam/plugin.json`, the changelog, and the README install tags. Review repository visibility and npm publication settings before changing them.
 - Tag the reviewed commit and document the supported install reference. No publish workflow is included. For npm publication, remove `private` only after approval and publish from the tagged commit with `npm publish --access public`.
 - Push the tagged commit and the tag itself. A git install clones from the remote, so an unpushed tag fails with `Error: git checkout <ref> failed with code 1`.

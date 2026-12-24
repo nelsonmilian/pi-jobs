@@ -14,6 +14,36 @@ import {
   type ResultFormat,
 } from "./types.ts";
 
+/** Env names that can hijack the spawned CLI's binary resolution, loaders, or job controls. */
+const UNSAFE_ENV_KEYS = new Set([
+  "PATH",
+  "NODE_OPTIONS",
+  "NODE_PATH",
+  "LD_PRELOAD",
+  "LD_AUDIT",
+  "LD_LIBRARY_PATH",
+  "DYLD_INSERT_LIBRARIES",
+  "DYLD_LIBRARY_PATH",
+  "DYLD_FRAMEWORK_PATH",
+  "DYLD_FALLBACK_LIBRARY_PATH",
+  "BASH_ENV",
+  "ENV",
+  "IFS",
+  "SHELLOPTS",
+  "BASHOPTS",
+  "PS4",
+  "PROMPT_COMMAND",
+  "PYTHONSTARTUP",
+  "PYTHONPATH",
+  "RUBYOPT",
+  "PERL5OPT",
+  "GIT_SSH_COMMAND",
+  "GIT_ASKPASS",
+  "SSH_ASKPASS",
+  "PI_CODING_AGENT_DIR",
+]);
+const UNSAFE_ENV_PREFIXES = ["LD_", "DYLD_", "PI_JOBS_", "BASH_FUNC_"];
+
 /** Built-in executor metadata, kept as a public compatibility export. */
 export const backendCatalog = builtinPolicies;
 export type BackendDescription = BackendPolicy;
@@ -175,7 +205,7 @@ export function normalizeRequest(
     const entries = Object.entries(request.env);
     if (entries.length > 32) throw Error("env accepts at most 32 variables.");
     for (const [key, value] of entries) {
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || key === "PI_JOBS_ACTIVE")
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || UNSAFE_ENV_KEYS.has(key) || UNSAFE_ENV_PREFIXES.some((prefix) => key.startsWith(prefix)))
         throw Error(`Invalid env variable name: ${key}`);
       if (typeof value !== "string" || value.length > 8192)
         throw Error(`Invalid env value for ${key}.`);

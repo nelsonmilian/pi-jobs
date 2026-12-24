@@ -214,6 +214,7 @@ export function command(
       // from another harness. Keep using its supported stream-json interface;
       // never read its credentials or call the underlying model API directly.
       return [
+        "--no-server",
         "--sandbox",
         "--input-format",
         "stream-json",

@@ -962,6 +962,17 @@ export class JobRuntime {
       );
       return;
     }
+    // An incomplete observation cannot prove the worktree is unchanged; keep it.
+    const verified =
+      job.view.roots.length > 0 &&
+      job.view.roots.every((root) => root.complete);
+    if (!verified) {
+      this.note(
+        job,
+        `Worktree kept at ${wt.path} on branch ${wt.branch} because its changes could not be verified.`,
+      );
+      return;
+    }
     try {
       await execFileAsync("git", ["-C", wt.root, "worktree", "remove", "--force", wt.path], {
         timeout: 15000,
