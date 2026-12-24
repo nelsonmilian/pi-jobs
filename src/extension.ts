@@ -684,14 +684,33 @@ export default async function registerJobs(pi: ExtensionAPI) {
     });
   };
   pi.registerCommand("jobs", {
-    description: "Toggle the persistent jobs sidebar with /jobs side.",
+    description: "Toggle the persistent jobs sidebar with /jobs side, or clear stopped jobs with /jobs clear.",
     handler: async (args, ctx) => {
       if (args.trim() === "side") {
         await toggleSidebar(ctx);
         return;
       }
+      if (args.trim() === "clear") {
+        await stopping;
+        ensure(ctx);
+        const currentSession = ctx.sessionManager.getSessionId();
+        const stopped = (runtime?.ownedSnapshots() ?? []).filter(
+          (job) =>
+            job.sessionId === currentSession &&
+            job.phase === "settled" &&
+            (job.status === "cancelled" || job.status === "interrupted"),
+        );
+        for (const job of stopped) runtime?.dismiss(job.id);
+        ctx.ui.notify(
+          stopped.length
+            ? `Cleared ${stopped.length} stopped job${stopped.length === 1 ? "" : "s"}.`
+            : "No stopped jobs to clear.",
+          "info",
+        );
+        return;
+      }
       ctx.ui.notify(
-        "Use /jobs side to toggle the persistent board, or the jobs tool for reports.",
+        "Use /jobs side to toggle the persistent board, /jobs clear to remove stopped jobs, or the jobs tool for reports.",
         "info",
       );
     },

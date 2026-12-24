@@ -467,6 +467,24 @@ export class JobsManager {
 		};
 	}
 
+	/** Clears one settled job, or every stopped one, from the session's board. */
+	async clear(args: { session: string; jobId?: string }): Promise<JobsAnswer> {
+		const { runtime } = await this.session(args.session);
+		if (args.jobId !== undefined) {
+			const id = runtime.dismiss(args.jobId);
+			return { text: `Cleared ${id}.` };
+		}
+		const stopped = runtime
+			.ownedSnapshots()
+			.filter((job) => job.phase === "settled" && (job.status === "cancelled" || job.status === "interrupted"));
+		for (const job of stopped) runtime.dismiss(job.id);
+		return {
+			text: stopped.length
+				? `Cleared ${stopped.length} stopped job${stopped.length === 1 ? "" : "s"}: ${stopped.map((job) => job.id).join(", ")}`
+				: "No stopped jobs to clear.",
+		};
+	}
+
 	async logForPage(args: {
 		session: string;
 		jobId: string;

@@ -23,6 +23,8 @@ export const messages = jobsPlugin.messages({
 		noSelection: "Select a job to see its details.",
 		stop: "Stop",
 		stopping: "Stopping…",
+		clear: "Clear",
+		clearStopped: (count: number) => (count === 1 ? "Clear 1 stopped" : `Clear ${count} stopped`),
 		showLog: "Show log",
 		hideLog: "Hide log",
 		refresh: "Refresh",

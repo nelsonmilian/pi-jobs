@@ -766,6 +766,70 @@ test("a settled read job leaves the live map but remains available from the stor
   assert.equal(runtime.stop(job.id).phase, "settled", "stopping a read job is a no-op");
 });
 
+test("dismiss clears a stopped job from the board and marks it read", async (t) => {
+  const { JobRuntime } = await implementation("runtime");
+  const root = await fixture(t);
+  const runtime = new JobRuntime({
+    root,
+    sessionId: "test",
+    adapters: {
+      pi: {
+        run: async () => ({
+          outcome: "cancelled",
+          text: "stopped",
+          usage: { completeness: "unknown" },
+          cleanupConfirmed: true,
+        }),
+      },
+    },
+  });
+  t.after(() => runtime.shutdown());
+  const job = runtime.submit({ task: "test", cwd: root, notify: "none" });
+  const done = await runtime.wait(job.id, 1000);
+  assert.equal(done.status, "cancelled");
+  assert.equal(runtime.ownedSnapshots().length, 1, "stopped job stays on the board");
+  assert.equal(runtime.dismiss(job.id), job.id);
+  assert.equal(runtime.ownedSnapshots().length, 0, "cleared job leaves the board");
+  const saved = runtime.snapshot(job.id);
+  assert.deepEqual(
+    [...saved.readResultIds].sort(),
+    done.results.map((result) => result.id).sort(),
+  );
+  const foreign = new JobRuntime({ root, sessionId: "foreign", adapters: {} });
+  t.after(() => foreign.shutdown());
+  assert.throws(() => foreign.dismiss(job.id), /not_owned/);
+  assert.equal(runtime.prune(job.id).length, 1, "cleared job can be pruned");
+});
+
+test("dismiss refuses a job that has not settled", async (t) => {
+  const { JobRuntime } = await implementation("runtime");
+  const root = await fixture(t);
+  const gate = deferred();
+  const runtime = new JobRuntime({
+    root,
+    sessionId: "test",
+    adapters: {
+      pi: {
+        run: async (_spec, ctx) => {
+          await gate.promise;
+          return {
+            outcome: ctx.signal.aborted ? "cancelled" : "succeeded",
+            text: "done",
+            usage: { completeness: "unknown" },
+            cleanupConfirmed: true,
+          };
+        },
+      },
+    },
+  });
+  t.after(() => runtime.shutdown());
+  const job = runtime.submit({ task: "test", cwd: root, notify: "none" });
+  assert.throws(() => runtime.dismiss(job.id), /settled/);
+  runtime.stop(job.id);
+  gate.resolve();
+  await runtime.wait(job.id, 1000);
+});
+
 test("late adapter events cannot revise a settled snapshot", async (t) => {
   const { JobRuntime } = await implementation("runtime");
   const root = await fixture(t);

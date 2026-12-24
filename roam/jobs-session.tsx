@@ -108,6 +108,9 @@ function JobSession({
 	const stop = () => {
 		void action.run((ctx) => board.stop({ jobId: job.id }, ctx));
 	};
+	const clear = () => {
+		void action.run((ctx) => board.clear({ jobId: job.id }, ctx));
+	};
 	return (
 		<div className={styles.session} data-jobs-session={job.id}>
 			<JobHeader job={job} now={now}>
@@ -115,7 +118,11 @@ function JobSession({
 					<Button density="compact" disabled={action.pending} hierarchy="secondary" onClick={stop} type="button">
 						{action.pending ? t("stopping") : t("stop")}
 					</Button>
-				) : null}
+				) : (
+					<Button density="compact" disabled={action.pending} hierarchy="tertiary" onClick={clear} type="button">
+						{t("clear")}
+					</Button>
+				)}
 			</JobHeader>
 			<ErrorLine text={action.error} />
 			<JobBody job={job} now={now}>

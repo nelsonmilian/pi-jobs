@@ -101,6 +101,9 @@ function Pane({
 }) {
 	const { t } = useMessages(messages);
 	const hasActive = jobs.some((job) => job.phase !== "settled");
+	const stopped = jobs.filter(
+		(job) => job.phase === "settled" && (job.status === "cancelled" || job.status === "interrupted"),
+	);
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
 		if (!hasActive) return;
@@ -125,6 +128,19 @@ function Pane({
 	return (
 		<section className={styles.pane} data-jobs-pane="">
 			<div className={styles.work}>
+				{stopped.length > 0 ? (
+					<div className={styles.listBar}>
+						<Button
+							density="compact"
+							disabled={action.pending}
+							hierarchy="tertiary"
+							onClick={() => void action.run((ctx) => board.clear({}, ctx))}
+							type="button"
+						>
+							{t("clearStopped", stopped.length)}
+						</Button>
+					</div>
+				) : null}
 				{jobs.length > 1 ? (
 					<nav aria-label={t("paneTitle")} className={styles.list} data-jobs-list="">
 						{jobs.map((job) => (
@@ -240,6 +256,9 @@ function JobDetail({
 	const stop = () => {
 		void action.run((ctx) => board.stop({ jobId: job.id }, ctx));
 	};
+	const clear = () => {
+		void action.run((ctx) => board.clear({ jobId: job.id }, ctx));
+	};
 	return (
 		<div className={styles.detail} data-jobs-detail={job.id}>
 			<JobHeader job={job} now={now}>
@@ -247,7 +266,11 @@ function JobDetail({
 					<Button density="compact" disabled={action.pending} hierarchy="secondary" onClick={stop} type="button">
 						{action.pending ? t("stopping") : t("stop")}
 					</Button>
-				) : null}
+				) : (
+					<Button density="compact" disabled={action.pending} hierarchy="tertiary" onClick={clear} type="button">
+						{t("clear")}
+					</Button>
+				)}
 				{side ? (
 					<Button
 						density="compact"

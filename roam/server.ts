@@ -55,6 +55,7 @@ export default defineFacet((host) => {
 			stop: (args) => manager.stop(args),
 			diff: (args) => manager.diff(args),
 			prune: (args) => manager.prune(args),
+			clear: (args) => manager.clear(args),
 			logForPage: (args) => manager.logForPage(args),
 		};
 	});
@@ -67,6 +68,7 @@ export default defineFacet((host) => {
 			return {
 				jobs: self.derive([hostRef.rows], ([all]) => all[session] ?? []),
 				stop: ({ jobId }, ctx) => hostRef.stop({ session, jobId }, ctx),
+				clear: (args, ctx) => hostRef.clear({ session, ...args }, ctx),
 				log: (args, ctx) => hostRef.logForPage({ session, ...args }, ctx),
 			};
 		},

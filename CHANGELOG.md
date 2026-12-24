@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.0 - 2026-12-24
+
+### Added
+
+- Clearing settled jobs: a stopped or cancelled job can be removed from the session's board with **Clear** on the job (Jobs pane and job tab) or **Clear stopped** in the Jobs pane, without deleting its stored files; `/jobs clear` does the same for the Pi TUI sidebar. The runtime gains `dismiss(id)` and the Roam board gains `clear({ jobId? })`.
+
+### Fixed
+
+- The published package includes `roam/`, so npm tarballs carry the Pi Roam plugin and its `./roam/contract` exports.
+
+### Changed
+
+- Development dependencies moved to Pi 1.11.0 (`@earendil-works/pi-coding-agent`, `@earendil-works/pi-tui`), with an npm override pinning `semver` to 7.8.6 to clear the audit advisory.
+- README and SECURITY.md updated for public release: install paths, tested Pi version, and GitHub private vulnerability reporting. Package metadata adds author, homepage, and issue links.
+
+### Validation
+
+- `npm run check`: 146 automated tests passed.
+- Packed tarball installed into a throwaway agent directory with Pi 1.11.0: `jobs` tool visible and one `jobs` skill; with `skills: []`, tool visible and zero skills.
+- `npm audit`: 0 vulnerabilities.
+
 ## 0.4.1 - 2026-12-23
 
 ### Fixed

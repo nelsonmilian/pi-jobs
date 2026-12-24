@@ -342,6 +342,34 @@ export class JobRuntime {
     }
     return removed;
   }
+  /**
+   * Clears a settled job from this session's board: marks its results read and releases it.
+   * Stored files stay on disk for `prune` to remove later.
+   */
+  dismiss(id: string): string {
+    id = validId(id);
+    const held = this.jobs.get(id);
+    const saved = held?.view ?? this.store.read(id);
+    if (!saved) throw Error(`Unknown job ${id}.`);
+    if (saved.sessionId !== this.options.sessionId)
+      throw Error("not_owned: only the owning session may clear this job.");
+    if (saved.phase !== "settled")
+      throw Error("clear only removes settled jobs.");
+    if (held) this.notification(held, { type: "suppress", reason: "read" });
+    this.acknowledge(id, saved.results.map((result) => result.id));
+    if (held && this.jobs.get(id) === held) {
+      if (held.notificationTimer) clearTimeout(held.notificationTimer);
+      if (held.progressTimer) clearTimeout(held.progressTimer);
+      held.listeners.clear();
+      this.jobs.delete(id);
+      try {
+        if (!this.closed) this.options.onChange?.();
+      } catch {
+        /* UI failures cannot fail a job. */
+      }
+    }
+    return id;
+  }
   subscribe(id: string, listener: () => void) {
     const job = this.jobs.get(validId(id));
     job?.listeners.add(listener);

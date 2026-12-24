@@ -397,6 +397,8 @@ export const JobsStopArgs = obj({ session: Session, jobId: str() });
 /** The args of `diff` and `prune` on the host and `JobsTools`. */
 export const JobsJobArgs = obj({ session: Session, jobId: str() });
 export const JobsPruneArgs = obj({ session: Session, jobId: opt(str()) });
+/** The args of `clear` on the host and the page's `JobsBoard`: one job, or every stopped one when omitted. */
+export const JobsClearArgs = obj({ session: Session, jobId: opt(str()) });
 
 /** The args of the page's `log` read on `JobsBoard`. */
 export const BoardLogArgs = obj({
@@ -425,6 +427,7 @@ export const JobsHostObject = jobsPlugin.local("host", {
 		stop: method(JobsStopArgs, JobsAnswer),
 		diff: method(JobsJobArgs, JobsAnswer),
 		prune: method(JobsPruneArgs, JobsAnswer),
+		clear: method(JobsClearArgs, JobsAnswer),
 		/** The raw log text for the page's log view. */
 		logForPage: method(obj({ session: Session, jobId: str(), since: opt(int()), maxBytes: opt(int()), query: opt(str()) }), JobsLogAnswer),
 	},
@@ -443,6 +446,8 @@ export const JobsBoard = jobsPlugin.remote("board", {
 	methods: {
 		/** Stops a running job of this session. */
 		stop: method(obj({ jobId: str() }), JobsAnswer),
+		/** Clears one settled job, or every stopped one, from this session's board. */
+		clear: method(obj({ jobId: opt(str()) }), JobsAnswer),
 		/** Reads a job's action log for the page's log view. */
 		log: method(BoardLogArgs, JobsLogAnswer),
 	},

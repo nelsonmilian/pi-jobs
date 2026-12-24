@@ -4,21 +4,21 @@
 
 Run bounded background work through **Pi, Codex, Claude Code, Grok, or Antigravity**, or a configured local CLI adapter, using one `jobs` tool. Each backend keeps its native authentication and agent tools. A shared runtime handles execution deadlines, cancellation, workspace ownership, reports, and completion pointers.
 
-This is an early private preview. The repository is private and npm publishing is disabled while compatibility and release readiness are established.
+This is an early release. Install it from git, pinned to a tag, or from a clone.
 
 ## Install
 
-Requires Node.js 24 or newer and Pi. The host extension and skill loader are tested against Pi 1.10.0. Install only the native CLIs you intend to use and authenticate them separately. Install the sandbox dependencies required by each CLI on your platform. This extension requires POSIX process groups; native Windows is unsupported. Native sandbox support and scope are determined by the selected CLI.
+Requires Node.js 24 or newer and Pi. The host extension and skill loader are tested against Pi 1.11.0. Install only the native CLIs you intend to use and authenticate them separately. Install the sandbox dependencies required by each CLI on your platform. This extension requires POSIX process groups; native Windows is unsupported. Native sandbox support and scope are determined by the selected CLI.
 
 The package declares Pi's host modules in `peerDependencies` and Pi supplies them, so the runtime needs no dependency install of its own.
 
 ### From git
 
 ```sh
-pi install git:github.com/nelsonmilian/pi-jobs@v0.4.1
+pi install git:github.com/nelsonmilian/pi-jobs@v0.5.0
 ```
 
-Works once the repository is public. Pi clones the package into its own package directory. Install the tag, not the branch. A pinned git source stays pinned: package updates reconcile the checkout but do not move a configured ref. Pinning a ref that does not exist fails the install, with `Error: git checkout v0.4.1 failed with code 1`.
+Pi clones the package into its own package directory. Install the tag, not the branch. A pinned git source stays pinned: package updates reconcile the checkout but do not move a configured ref. Pinning a ref that does not exist fails the install, with `Error: git checkout v0.5.0 failed with code 1`.
 
 ### For one session
 
@@ -31,17 +31,17 @@ Adds nothing to settings. Pi caches the source under `~/.pi/agent/tmp/extensions
 ### In one project
 
 ```sh
-pi install -l git:github.com/nelsonmilian/pi-jobs@v0.4.1
+pi install -l git:github.com/nelsonmilian/pi-jobs@v0.5.0
 ```
 
 `-l` (or `--local`) writes the entry to `.pi/settings.json`. Pi loads a project entry only after you grant project trust. Without the flag, the entry goes to `~/.pi/agent/settings.json`.
 
 ### From a clone
 
-Use this path while the repository is private, or while developing the package.
+Use this path to develop the package or run an unreleased checkout.
 
 ```sh
-gh repo clone nelsonmilian/pi-jobs   # git clone git@github.com:nelsonmilian/pi-jobs.git once public
+gh repo clone nelsonmilian/pi-jobs   # or: git clone https://github.com/nelsonmilian/pi-jobs.git
 pi install ./pi-jobs
 ```
 
@@ -89,14 +89,14 @@ The manifest declares two resources: the extension at `./index.ts` and the skill
 ```json
 {
   "packages": [
-    { "source": "git:github.com/nelsonmilian/pi-jobs@v0.4.1", "skills": [] }
+    { "source": "git:github.com/nelsonmilian/pi-jobs@v0.5.0", "skills": [] }
   ]
 }
 ```
 
 Omit a property to load everything the package declares, or set it to `[]` to load none of that type. A filter narrows the manifest; it cannot expose a resource the package does not declare. `pi config` toggles discovered resources; `pi config --local` starts in project scope.
 
-Tests run against Pi 1.10.0 confirm that the plain entry advertises the `jobs` skill exactly once, and `skills: []` leaves the `jobs` tool loaded with no advertised skill.
+Tests run against Pi 1.11.0 confirm that the plain entry advertises the `jobs` skill exactly once, and `skills: []` leaves the `jobs` tool loaded with no advertised skill.
 
 ### On Pi Roam
 
@@ -130,7 +130,7 @@ Pi identifies an npm package by name, a git package by repository URL without th
 
 Reading a report with `status` counts as read the same way `wait` does, so a job whose results were all shown sends no completion pointer. A report cut at `maxChars` names the result ids it dropped, and unread results come first on the next read.
 
-`/jobs side` toggles a persistent board pinned to the right edge: status mark, short name, and cost per job, newest first. Active rows use an animated spinner and show the latest per-backend progress line; the animation pauses when the board is hidden or no job is active. It never takes the keyboard and never reports a wait, so you keep typing. The conversation cards and the `jobs` tool provide detail and actions. Pi overlays cover text instead of reflowing it, so the board hides the rightmost columns of whatever is behind it. It draws itself only on terminals at least 140 columns wide, and the same command hides it again. `/jobs` without `side` shows a short hint; use the `jobs` tool for reports, status, logs, and control.
+`/jobs side` toggles a persistent board pinned to the right edge: status mark, short name, and cost per job, newest first. Active rows use an animated spinner and show the latest per-backend progress line; the animation pauses when the board is hidden or no job is active. It never takes the keyboard and never reports a wait, so you keep typing. The conversation cards and the `jobs` tool provide detail and actions. Pi overlays cover text instead of reflowing it, so the board hides the rightmost columns of whatever is behind it. It draws itself only on terminals at least 140 columns wide, and the same command hides it again. `/jobs clear` removes stopped (cancelled or interrupted) jobs from the session's board. `/jobs` without an argument shows a short hint; use the `jobs` tool for reports, status, logs, and control.
 
 Start a read-only project review with Pi:
 
@@ -188,7 +188,7 @@ Other actions are `backends`, `status`, `log`, `diff`, `stop`, and `prune`. `bac
 
 Mode defaults to workspace for Pi or workspace inputs; otherwise native-only jobs default to research. Research requires native backends and accepts task/context plus name, model, reasoning, timeout, idleTimeout, budget, maxSteps, tags, dependsOn, fallbacks, format/resultSchema, and notify options; it rejects refs, transcript, write, and worktree options. Read-only jobs can fan out. Overlapping write jobs conflict rather than race; `worktree:true` gives each writer its own checkout so they can run in parallel.
 
-`diff` lists a job's observed workspace changes and worktree. `prune` deletes stored files of settled, unread-free jobs this session owns (all, or one with `jobId`).
+`diff` lists a job's observed workspace changes and worktree. `prune` deletes stored files of settled, unread-free jobs this session owns (all, or one with `jobId`). In the Pi Roam UI, a settled job's **Clear** button (and **Clear stopped** in the Jobs pane) removes it from the session's board without deleting its stored files.
 
 Aborting a wait leaves execution running. Use `stop` to cancel. Jobs are session-owned and stop on exit, reload, or session replacement. `detach:true` is unsupported. A report settles after process cleanup, workspace observations, and a persistence attempt. Unknown cost is not zero.
 

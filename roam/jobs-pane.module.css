@@ -104,6 +104,13 @@
 	min-inline-size: 0;
 }
 
+.listBar {
+	display: flex;
+	flex: none;
+	justify-content: flex-end;
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-small) 0;
+}
+
 .list {
 	display: flex;
 	flex: none;
